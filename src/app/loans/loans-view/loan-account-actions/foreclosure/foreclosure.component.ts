@@ -88,6 +88,14 @@ export class ForeclosureComponent implements OnInit {
   postMaturityGracePeriodLpiClosure = false;
   /** Whether the selected date constitutes a true early foreclosure or a normal on-due-date closure. */
   closureTypeInfo: { type: 'foreclosure' | 'normal_closure'; message: string } | null = null;
+  /** Server says this foreclosure date should include the product early-settlement fee. */
+  earlyClosureChargeApplicable = false;
+  /** Cap returned by the foreclosure template. Ops may enter any amount from 0 up to this. */
+  earlyClosureChargeMaxAmount = 0;
+  /** Early-settlement amount already included in the template fee and total. */
+  private quotedEarlyClosureCharge = 0;
+  /** True when that amount is already a loan charge, so the schedule cap already contains it. */
+  private earlyClosureChargeAlreadyApplied = false;
   /** Full loan summary and schedule — used for due-EMI hints and outstanding reconciliation. */
   private loanSummary: any;
   private repaymentSchedule: any;
@@ -303,6 +311,7 @@ export class ForeclosureComponent implements OnInit {
       outstandingPenaltyChargesPortion: [{ value: this.dataObject?.penaltyChargesPortion || 0, disabled: true }],
       outstandingTaxChargesPortion: [{ value: this.dataObject?.taxChargesPortion || 0, disabled: true }],
       transactionAmount: [{ value: this.dataObject?.amount, disabled: true }],
+      earlyClosureChargeAmount: [{ value: 0, disabled: true }],
       isForcedClosure: [false],
       isRestructured: [false],
       note: [
@@ -621,6 +630,9 @@ export class ForeclosureComponent implements OnInit {
     if (this.isTemplateLoading) {
       return 'Loading foreclosure details…';
     }
+    if (this.foreclosureForm?.get('earlyClosureChargeAmount')?.invalid) {
+      return `Early settlement fee must be from 0 to ${this.currencySymbol || ''} ${this.formatAmount(this.earlyClosureChargeMaxAmount)}.`;
+    }
     if (!this.foreclosureForm?.valid) {
       return 'Enter a Note before submitting.';
     }
@@ -633,7 +645,26 @@ export class ForeclosureComponent implements OnInit {
 
   /** Foreclosure amount as of the selected date (P + I + fees + tax + LPI still due). */
   get dueAsOfDateTotal(): number {
-    return roundAmount(Number(this.formRawValue.transactionAmount || this.foreclosuredata?.amount || 0));
+    const templateAmount = roundAmount(
+      Number(this.formRawValue.transactionAmount || this.foreclosuredata?.amount || 0)
+    );
+    return roundAmount(templateAmount + this.earlyClosureChargeDelta);
+  }
+
+  /** Ops-entered early-settlement fee. Zero waives it. */
+  get earlyClosureChargeInput(): number {
+    if (!this.earlyClosureChargeApplicable) {
+      return 0;
+    }
+    return roundAmount(Number(this.formRawValue.earlyClosureChargeAmount || 0));
+  }
+
+  /** Difference between the entered fee and the amount already inside the template total. */
+  private get earlyClosureChargeDelta(): number {
+    if (!this.earlyClosureChargeApplicable) {
+      return 0;
+    }
+    return roundAmount(this.earlyClosureChargeInput - this.quotedEarlyClosureCharge);
   }
 
   get penaltyAsOfDate(): number {
@@ -661,16 +692,22 @@ export class ForeclosureComponent implements OnInit {
 
   get settlementLines(): SettlementSummaryLine[] {
     const principalLabel = this.isReceivableLineOfCredit ? 'Disbursal' : 'Principal';
+    const otherFees = roundAmount(
+      Math.max(Number(this.formRawValue.outstandingFeeChargesPortion || 0) - this.quotedEarlyClosureCharge, 0)
+    );
     const lines: SettlementSummaryLine[] = [
       { label: principalLabel, amount: Number(this.formRawValue.outstandingPrincipalPortion || 0) },
       { label: 'Interest', amount: Number(this.formRawValue.outstandingInterestPortion || 0) },
-      { label: 'Fees', amount: Number(this.formRawValue.outstandingFeeChargesPortion || 0) },
-      { label: 'Tax', amount: Number(this.formRawValue.outstandingTaxChargesPortion || 0) }
+      { label: 'Fees', amount: otherFees }
     ];
+    if (this.earlyClosureChargeInput > 0.01) {
+      lines.push({ label: 'Early settlement fee', amount: this.earlyClosureChargeInput });
+    }
     const penalty = Number(this.formRawValue.outstandingPenaltyChargesPortion || 0);
     if (penalty > 0.01) {
-      lines.splice(3, 0, { label: 'LPI', amount: penalty });
+      lines.push({ label: 'LPI', amount: penalty });
     }
+    lines.push({ label: 'Tax', amount: Number(this.formRawValue.outstandingTaxChargesPortion || 0) });
     return lines.filter((line) => line.amount > 0.01);
   }
 
@@ -732,6 +769,7 @@ export class ForeclosureComponent implements OnInit {
   private captureTemplateMetadata(source: any): void {
     const attrs = source?.additionalAttributes;
     if (!attrs) {
+      this.applyEarlyClosureCharge(null);
       return;
     }
     if (attrs.expectedMaturityDate) {
@@ -741,6 +779,34 @@ export class ForeclosureComponent implements OnInit {
       this.penaltyGracePeriodDays = Number(attrs.penaltyGracePeriodDays);
     }
     this.postMaturityGracePeriodLpiClosure = !!attrs.postMaturityGracePeriodLpiClosure;
+    this.applyEarlyClosureCharge(attrs);
+  }
+
+  /** Binds the editable early-settlement fee to the foreclosure template. The server owns the cap. */
+  private applyEarlyClosureCharge(attrs: any): void {
+    const control = this.foreclosureForm?.get('earlyClosureChargeAmount');
+    this.earlyClosureChargeApplicable = !!attrs?.earlyClosureChargeApplicable;
+    this.earlyClosureChargeMaxAmount = roundAmount(Number(attrs?.earlyClosureChargeMaxAmount || 0));
+    this.quotedEarlyClosureCharge = this.earlyClosureChargeApplicable
+      ? roundAmount(Number(attrs?.earlyClosureChargeAmount || 0))
+      : 0;
+    this.earlyClosureChargeAlreadyApplied = !!attrs?.earlyClosureChargeAlreadyApplied;
+    if (!control) {
+      return;
+    }
+    if (this.earlyClosureChargeApplicable) {
+      control.setValidators([
+        Validators.required,
+        Validators.min(0),
+        Validators.max(this.earlyClosureChargeMaxAmount)]);
+      control.setValue(this.quotedEarlyClosureCharge, { emitEvent: false });
+      control.enable({ emitEvent: false });
+    } else {
+      control.clearValidators();
+      control.setValue(0, { emitEvent: false });
+      control.disable({ emitEvent: false });
+    }
+    control.updateValueAndValidity({ emitEvent: false });
   }
 
   /** Overdue LPI on the schedule (repayment-schedule column), often higher than the foreclosure LPI line. */
@@ -774,12 +840,21 @@ export class ForeclosureComponent implements OnInit {
    * Maximum the backend can absorb on closure without moving the loan to Overpaid — same logic as Make Repayment.
    */
   get settlementCapWithoutOverpay(): number {
-    return computeAuthoritativeSettlementCap({
+    const cap = computeAuthoritativeSettlementCap({
       outstandingAfterWaiver: this.outstandingAfterWaiver,
       fullLoanOutstanding: this.fullLoanOutstanding,
       scheduleCloseCap: this.scheduleFullRepaymentCap,
       datedRepaymentTemplateAmount: this.datedForeclosureTemplateAmount
     });
+    if (!cap) {
+      return cap;
+    }
+    // A fee that is not on the loan yet is absent from the schedule cap. The template total already
+    // includes the quoted fee, and an edit moves both the total and this allowance by the same delta.
+    const allowance = this.earlyClosureChargeAlreadyApplied
+      ? this.earlyClosureChargeDelta
+      : this.earlyClosureChargeInput;
+    return roundAmount(cap + allowance);
   }
 
   /** Raw foreclosure template amount before authoritative cap reconciliation. */
@@ -1047,7 +1122,15 @@ export class ForeclosureComponent implements OnInit {
       transactionDate = this.dateUtils.formatDate(transactionDate, dateFormat);
     }
     // Disabled breakdown fields must not be posted.
-    const data = {
+    const data: {
+      transactionDate: string;
+      note: string;
+      isForcedClosure: boolean;
+      isRestructured: boolean;
+      dateFormat: string;
+      locale: string;
+      earlyClosureChargeAmount?: number;
+    } = {
       transactionDate,
       note: formValue.note,
       isForcedClosure: !!formValue.isForcedClosure,
@@ -1055,6 +1138,9 @@ export class ForeclosureComponent implements OnInit {
       dateFormat,
       locale
     };
+    if (this.earlyClosureChargeApplicable) {
+      data.earlyClosureChargeAmount = this.earlyClosureChargeInput;
+    }
 
     this.loanService.loanForclosureData(this.loanId, data).subscribe(() => {
       this.router.navigate([`../../general`], { relativeTo: this.route });

@@ -41,6 +41,23 @@
             <p>{{ backdateLimitMessage }}</p>
           </mifosx-expandable-static-hint>
 
+          <mat-form-field *ngIf="earlyClosureChargeApplicable">
+            <mat-label>Early settlement fee</mat-label>
+            <input
+              type="number"
+              matInput
+              formControlName="earlyClosureChargeAmount"
+              min="0"
+              [max]="earlyClosureChargeMaxAmount"
+            />
+            <mat-hint>
+              Maximum {{ currencySymbol }} {{ earlyClosureChargeMaxAmount | formatNumber }}. Enter 0 to waive.
+            </mat-hint>
+            <mat-error *ngIf="foreclosureForm.controls.earlyClosureChargeAmount.invalid">
+              Enter an amount from 0 to {{ currencySymbol }} {{ earlyClosureChargeMaxAmount | formatNumber }}.
+            </mat-error>
+          </mat-form-field>
+
           <mifosx-settlement-overpayment-banner
             *ngIf="showSettlementPreview && !isTemplateLoading"
             context="foreclosure"
