@@ -74,9 +74,41 @@ export class ReportsComponent implements OnInit {
    * Initializes the data source, paginator and sorter for reports table.
    */
   setReports() {
-    this.dataSource = new MatTableDataSource(this.reportsData);
+    const runnableReports = (this.reportsData || [])
+      .filter(
+        (report: { reportType?: string; reportName?: string }) =>
+          report.reportType !== 'Pentaho' || report.reportName === 'Savings Transactions'
+      )
+      .map((report: { reportName?: string }) =>
+        report.reportName === 'Savings Transactions' ? { ...report, reportType: 'Table' } : report
+      );
+    this.dataSource = new MatTableDataSource(runnableReports);
     this.dataSource.paginator = this.paginator;
     this.dataSource.sort = this.sort;
+  }
+
+  /**
+   * Savings Transactions stays on the Savings reports list and opens the same
+   * table report as the savings account Transactions "Generate Report" button.
+   */
+  reportRunLink(report: { reportName: string }): string[] {
+    if (report.reportName === 'Savings Transactions') {
+      return [
+        '/reports/run',
+        'Savings Accounts Transactions Report'
+      ];
+    }
+    return [
+      '/reports/run',
+      report.reportName
+    ];
+  }
+
+  reportRunQuery(report: { reportName: string; reportType: string; id: number }): { type: string; id?: number } {
+    if (report.reportName === 'Savings Transactions') {
+      return { type: 'Table' };
+    }
+    return { type: report.reportType, id: report.id };
   }
 
   /**

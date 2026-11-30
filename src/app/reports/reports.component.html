@@ -28,8 +28,8 @@
         mat-row
         *matRowDef="let row; columns: displayedColumns"
         class="select-row"
-        [routerLink]="['/reports', 'run', row.reportName]"
-        [queryParams]="{ type: row.reportType, id: row.id }"
+        [routerLink]="reportRunLink(row)"
+        [queryParams]="reportRunQuery(row)"
       ></tr>
     </table>
 
