@@ -53,8 +53,11 @@ export class ChangeExpiryDateDialogComponent {
 
   get changeType(): string {
     const next = this.form.get('newEndDate')?.value as Date | null;
-    if (!next || !this.data.currentEndDate) {
+    if (!next) {
       return '';
+    }
+    if (!this.data.currentEndDate) {
+      return 'Extension';
     }
     const nextDay = this.startOfDay(next).getTime();
     const currentDay = this.startOfDay(this.data.currentEndDate).getTime();
