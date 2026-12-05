@@ -749,6 +749,13 @@ export class TransferFromSavingsDialogComponent implements OnInit {
 
   get summaryFootnotes(): Array<string | SettlementSummaryFootnote> {
     const notes: Array<string | SettlementSummaryFootnote> = [];
+    const waivedAlready = this.waivedLpiAlreadyBooked;
+    if (waivedAlready.count > 0 && waivedAlready.amount > 0.01) {
+      const chargeLabel = waivedAlready.count === 1 ? '1 LPI charge' : `${waivedAlready.count} LPI charges`;
+      notes.push(
+        `${this.currencySymbol} ${this.formatAmount(waivedAlready.amount)} from ${chargeLabel} is already waived and is not included in the amount due.`
+      );
+    }
     if (this.isFutureDateSelected && this.additionalFutureLpiAmount > 0.01) {
       notes.push(
         `+${this.currencySymbol} ${this.formatAmount(this.additionalFutureLpiAmount)} projected LPI (preview)`
@@ -837,13 +844,58 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   }
 
   get displaySettlementSubtitle(): string | null {
+    if (this.enteredTransactionAmount <= 0.01) {
+      return this.emptyAmountGuidance;
+    }
     if (!this.isEnteredAmountPreview || this.enteredAmountExceedsCap) {
       return null;
     }
     if (this.willCloseLoan(this.enteredTransactionAmount)) {
       return this.buildClosureRefundNotice(this.enteredTransactionAmount);
     }
-    return 'Partial payment — loan stays active';
+    return `Partial payment — loan stays active. Amount due on ${this.selectedTransactionDateLabel} is ${
+      this.currencySymbol
+    } ${this.formatAmount(this.dueAsOfDateTotal)}.`;
+  }
+
+  /** Amount box is empty: the card is the amount due, not a payment that closes the loan. */
+  private get emptyAmountGuidance(): string {
+    const dueLabel = `${this.currencySymbol} ${this.formatAmount(this.dueAsOfDateTotal)}`;
+    const dateLabel = this.selectedTransactionDateLabel || 'the selected date';
+    const parts = [
+      `Amount due on ${dateLabel} is ${dueLabel}. The box above is empty, so nothing will be transferred.`
+    ];
+    if (this.isSelectedDateBackdated()) {
+      parts.push('This date is backdated, so LPI after this date is left out of that amount due.');
+    }
+    const available = this.availableBalanceAsOfDate;
+    if (available > 0.01 && this.dueAsOfDateTotal > available + 0.01) {
+      const short = this.roundAmount(this.dueAsOfDateTotal - available);
+      parts.push(
+        `Available savings is ${this.currencySymbol} ${this.formatAmount(available)}, which is ${
+          this.currencySymbol
+        } ${this.formatAmount(short)} short, so this account cannot close the loan.`
+      );
+    }
+    return parts.join(' ');
+  }
+
+  /** LPI charges already waived on the loan. These are not the backdated waiver preview. */
+  private get waivedLpiAlreadyBooked(): { count: number; amount: number } {
+    const charges = Array.isArray(this.loanCharges) ? this.loanCharges : [];
+    let count = 0;
+    let amount = 0;
+    for (const charge of charges) {
+      const isPenalty = !!(charge?.penalty || charge?.penaltyCharge);
+      const waivedAmount = Number(charge?.amountWaived || 0);
+      const waived = !!charge?.waived || waivedAmount > 0.01;
+      if (!isPenalty || !waived) {
+        continue;
+      }
+      count += 1;
+      amount += waivedAmount > 0.01 ? waivedAmount : Number(charge?.amount || 0);
+    }
+    return { count, amount: this.roundAmount(amount) };
   }
 
   get displaySettlementFootnotes(): Array<string | SettlementSummaryFootnote> {
@@ -851,6 +903,11 @@ export class TransferFromSavingsDialogComponent implements OnInit {
       return this.summaryFootnotes;
     }
     const notes: Array<string | SettlementSummaryFootnote> = [...this.summaryFootnotes];
+    notes.unshift(
+      `Amount due on ${this.selectedTransactionDateLabel} is ${this.currencySymbol} ${this.formatAmount(
+        this.dueAsOfDateTotal
+      )}. The total above is the amount entered, not the amount due.`
+    );
     if (this.enteredAmountExceedsCap) {
       return notes;
     }
@@ -867,7 +924,7 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   }
 
   get displaySettlementClosesLoan(): boolean {
-    if (this.enteredAmountExceedsCap) {
+    if (this.enteredTransactionAmount <= 0.01 || this.enteredAmountExceedsCap) {
       return false;
     }
     return this.isEnteredAmountPreview ? this.paymentClosesLoan : this.settlementClosesLoan;
@@ -1049,7 +1106,7 @@ export class TransferFromSavingsDialogComponent implements OnInit {
       return 'Enter a Note before submitting.';
     }
     if (this.transferForm.get('transactionAmount')?.invalid || this.transferForm.get('transactionDate')?.invalid) {
-      return 'Correct the highlighted fields before submitting.';
+      return this.amountErrorMessage || 'Correct the highlighted fields before submitting.';
     }
     if (this.transferForm.invalid) {
       return 'Complete all required fields before submitting.';
@@ -1060,6 +1117,12 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   get amountErrorMessage(): string {
     const control = this.transferForm.get('transactionAmount');
     if (control?.hasError('positiveAmount')) {
+      if (this.dueAsOfDateTotal > 0.01) {
+        const dateLabel = this.selectedTransactionDateLabel || 'the selected date';
+        return `Enter a transaction amount greater than 0. Amount due on ${dateLabel} is ${
+          this.currencySymbol
+        } ${this.formatAmount(this.dueAsOfDateTotal)}.`;
+      }
       return 'Transaction Amount must be greater than 0';
     }
     if (control?.hasError('availableBalanceExceeded')) {
