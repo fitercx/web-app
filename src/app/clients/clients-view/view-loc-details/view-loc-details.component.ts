@@ -20,6 +20,10 @@ import {
   ChangeExpiryDateDialogComponent,
   ChangeExpiryDateDialogResult
 } from './change-expiry-date-dialog/change-expiry-date-dialog.component';
+import {
+  FacilityStatusDialogComponent,
+  FacilityStatusDialogResult
+} from './facility-status-dialog/facility-status-dialog.component';
 import { RejectCommentDialogComponent } from 'app/shared/reject-comment-dialog/reject-comment-dialog.component';
 
 /** Custom Models */
@@ -62,6 +66,7 @@ export class ViewLocDetailsComponent implements OnInit {
   strokeDashoffset = this.circumference;
   blockedAmountActionAllowed = true;
   pendingExpiry: any = null;
+  pendingFacilityStatus: any = null;
   currentUserId: number | null = null;
 
   /**
@@ -180,6 +185,7 @@ export class ViewLocDetailsComponent implements OnInit {
       console.warn('No LOC data available from resolver or service');
     }
     this.loadPendingExpiryChange();
+    this.loadPendingFacilityStatusChange();
   }
 
   /**
@@ -206,7 +212,7 @@ export class ViewLocDetailsComponent implements OnInit {
       creditLimit: data.maximumAmount,
       blockedAmount: data.blockedAmount || 0,
       approvedCreditFacilityAmount: data.approvedCreditFacilityAmount,
-      availableBalance: data.availableBalance,
+      availableBalance: this.isBlockedStatus(rawStatusObj || rawStatus) ? 0 : data.availableBalance,
 
       consumedAmount: data.consumedAmount,
       tenorDays: data.tenorDays,
@@ -305,6 +311,16 @@ export class ViewLocDetailsComponent implements OnInit {
     return this.locDetails?.status?.code === 'status.active';
   }
 
+  isBlocked(): boolean {
+    return this.isBlockedStatus(this.locDetails?.status);
+  }
+
+  private isBlockedStatus(status: any): boolean {
+    const code = typeof status === 'string' ? status : status?.code;
+    const value = typeof status === 'string' ? status : status?.value;
+    return code === 'status.blocked' || value === 'Blocked' || value === 'BLOCKED';
+  }
+
   /**
    * Handle actions from menu
    */
@@ -351,6 +367,12 @@ export class ViewLocDetailsComponent implements OnInit {
         break;
       case 'Change Expiry Date':
         this.openChangeExpiryDateDialog();
+        break;
+      case 'Block Facility':
+        this.openFacilityStatusDialog('BLOCKED');
+        break;
+      case 'Unblock Facility':
+        this.openFacilityStatusDialog('ACTIVE');
         break;
       default:
     }
@@ -458,6 +480,116 @@ export class ViewLocDetailsComponent implements OnInit {
       },
       (error) => {
         this.alertService.alert({ type: 'Line of Credit', message: this.extractApiErrorMessage(error) });
+      }
+    );
+  }
+
+  openFacilityStatusDialog(targetStatus: 'BLOCKED' | 'ACTIVE'): void {
+    if (this.pendingFacilityStatus?.commandId) {
+      this.alertService.alert({
+        type: 'Line of Credit',
+        message: 'A facility status change is already pending approval for this facility.'
+      });
+      return;
+    }
+    const dialogRef = this.dialog.open(FacilityStatusDialogComponent, {
+      width: '560px',
+      data: { targetStatus }
+    });
+    dialogRef.afterClosed().subscribe((result?: FacilityStatusDialogResult) => {
+      if (!result) {
+        return;
+      }
+      this.clientsService.submitLocFacilityStatusChange(this.clientId, this.locId, result).subscribe(
+        (response: any) => {
+          const awaitingApproval = response?.rollbackTransaction === true;
+          this.alertService.alert({
+            type: 'Line of Credit',
+            message: awaitingApproval
+              ? 'Facility status change submitted for checker approval. The facility stays in its current status until then.'
+              : 'Facility status updated.'
+          });
+          this.refreshLocData();
+        },
+        (error) => {
+          this.alertService.alert({ type: 'Line of Credit', message: this.extractApiErrorMessage(error) });
+        }
+      );
+    });
+  }
+
+  isFacilityStatusMaker(): boolean {
+    return (
+      this.pendingFacilityStatus?.makerUserId != null &&
+      Number(this.pendingFacilityStatus.makerUserId) === Number(this.currentUserId)
+    );
+  }
+
+  approveFacilityStatusChange(): void {
+    if (!this.pendingFacilityStatus?.commandId) {
+      return;
+    }
+    this.clientsService.approveLocExpiryChange(this.pendingFacilityStatus.commandId).subscribe(
+      () => {
+        this.alertService.alert({ type: 'Line of Credit', message: 'Facility status change approved.' });
+        this.refreshLocData();
+      },
+      (error) => {
+        this.alertService.alert({ type: 'Line of Credit', message: this.extractApiErrorMessage(error) });
+      }
+    );
+  }
+
+  rejectFacilityStatusChange(): void {
+    if (!this.pendingFacilityStatus?.commandId) {
+      return;
+    }
+    const dialogRef = this.dialog.open(RejectCommentDialogComponent, { width: '480px' });
+    dialogRef.afterClosed().subscribe((comment?: string) => {
+      if (!comment) {
+        return;
+      }
+      this.clientsService
+        .rejectLocFacilityStatusChange(this.clientId, this.locId, this.pendingFacilityStatus.commandId, comment)
+        .subscribe(
+          () => {
+            this.alertService.alert({ type: 'Line of Credit', message: 'Facility status change rejected.' });
+            this.refreshLocData();
+          },
+          (error) => {
+            this.alertService.alert({ type: 'Line of Credit', message: this.extractApiErrorMessage(error) });
+          }
+        );
+    });
+  }
+
+  withdrawFacilityStatusChange(): void {
+    if (!this.pendingFacilityStatus?.commandId) {
+      return;
+    }
+    this.clientsService
+      .withdrawLocFacilityStatusChange(this.clientId, this.locId, this.pendingFacilityStatus.commandId)
+      .subscribe(
+        () => {
+          this.alertService.alert({ type: 'Line of Credit', message: 'Facility status change withdrawn.' });
+          this.refreshLocData();
+        },
+        (error) => {
+          this.alertService.alert({ type: 'Line of Credit', message: this.extractApiErrorMessage(error) });
+        }
+      );
+  }
+
+  private loadPendingFacilityStatusChange(): void {
+    if (!this.clientId || !this.locId) {
+      return;
+    }
+    this.clientsService.getPendingLocFacilityStatusChange(this.clientId, this.locId).subscribe(
+      (pending: any) => {
+        this.pendingFacilityStatus = pending?.commandId ? pending : null;
+      },
+      () => {
+        this.pendingFacilityStatus = null;
       }
     );
   }
@@ -579,6 +711,7 @@ export class ViewLocDetailsComponent implements OnInit {
         (data: any) => {
           this.processLocData(data);
           this.loadPendingExpiryChange();
+          this.loadPendingFacilityStatusChange();
         },
         (err) => {
           console.error('Failed to refresh LOC details:', err);
