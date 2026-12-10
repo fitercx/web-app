@@ -515,6 +515,15 @@ export class TasksService {
    * @param {makerCheckerId} MakerCheckerId
    * @param {command} Command
    */
+  rejectLocFacilityStatusChange(clientId: any, locId: any, commandId: any, rejectionComment: string): Observable<any> {
+    const httpParams = new HttpParams().set('command', 'reject');
+    return this.http.post(
+      `/v1/clients/${clientId}/creditlines/${locId}/changefacilitystatus/${commandId}`,
+      { rejectionComment },
+      { params: httpParams }
+    );
+  }
+
   rejectLocExpiryChange(clientId: any, locId: any, commandId: any, rejectionComment: string): Observable<any> {
     const httpParams = new HttpParams().set('command', 'reject');
     return this.http.post(

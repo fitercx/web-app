@@ -2848,7 +2848,8 @@
       "Restructured": "Restructured",
       "Submitted": "Submitted",
       "Inactive": "Inactive",
-      "Suspended": "Suspended"
+      "Suspended": "Suspended",
+      "Blocked": "Blocked"
     },
     "dialogContext": {
       "Are you sure you want Unassign Staff": "Are you sure you want Unassign Staff",
