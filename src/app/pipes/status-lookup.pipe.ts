@@ -14,6 +14,7 @@ export class StatusLookupPipe implements PipeTransform {
       'status.submitted': 'status-pending',
       'status.approved': 'status-approved',
       'status.active': 'status-active',
+      'status.blocked': 'status-block',
       'status.inactive': 'status-inactive',
       'status.suspended': 'status-suspended',
       'status.closed': 'status-closed',

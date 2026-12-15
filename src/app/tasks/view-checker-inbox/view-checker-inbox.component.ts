@@ -46,7 +46,8 @@ export class ViewCheckerInboxComponent {
       this.jsondata = this.tasksService.parseCommandData(
         this.checkerInboxDetail.commandAsJson || this.checkerInboxDetail.commandSource
       );
-      this.displayJSONData = !_.isEmpty(this.jsondata);
+      this.displayJSONData =
+        !_.isEmpty(this.jsondata) && this.checkerInboxDetail?.actionName !== 'CHANGEFACILITYSTATUS';
 
       this.clientName = this.route.snapshot.queryParamMap.get('clientName') || undefined;
       this.tasksService
@@ -80,22 +81,32 @@ export class ViewCheckerInboxComponent {
    * Reject checker
    */
   rejectChecker() {
-    if (this.checkerInboxDetail?.actionName === 'CHANGEEXPIRYDATE') {
+    if (
+      this.checkerInboxDetail?.actionName === 'CHANGEEXPIRYDATE' ||
+      this.checkerInboxDetail?.actionName === 'CHANGEFACILITYSTATUS'
+    ) {
       const commentDialogRef = this.dialog.open(RejectCommentDialogComponent, { width: '480px' });
       commentDialogRef.afterClosed().subscribe((comment?: string) => {
         if (!comment) {
           return;
         }
-        this.tasksService
-          .rejectLocExpiryChange(
-            this.checkerInboxDetail.clientId,
-            this.checkerInboxDetail.resourceId,
-            this.checkerInboxDetail.id,
-            comment
-          )
-          .subscribe(() => {
-            this.router.navigate(['../../'], { relativeTo: this.route });
-          });
+        const rejectCall =
+          this.checkerInboxDetail.actionName === 'CHANGEFACILITYSTATUS'
+            ? this.tasksService.rejectLocFacilityStatusChange(
+                this.checkerInboxDetail.clientId,
+                this.checkerInboxDetail.resourceId,
+                this.checkerInboxDetail.id,
+                comment
+              )
+            : this.tasksService.rejectLocExpiryChange(
+                this.checkerInboxDetail.clientId,
+                this.checkerInboxDetail.resourceId,
+                this.checkerInboxDetail.id,
+                comment
+              );
+        rejectCall.subscribe(() => {
+          this.router.navigate(['../../'], { relativeTo: this.route });
+        });
       });
       return;
     }

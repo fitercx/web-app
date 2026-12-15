@@ -776,7 +776,11 @@ export class GeneralTabComponent {
         // field that the API does not send, so it always evaluated to 0 — forcing utilisation to 0% and the
         // available balance to the full credit limit even while drawdowns were outstanding.
         const consumedAmount = loc.consumedAmount ?? 0;
-        const availableBalance = loc.availableBalance ?? 0;
+        const rawStatusForBalance = loc.status || loc.activationStatus || {};
+        const balanceStatusCode =
+          typeof rawStatusForBalance === 'string' ? rawStatusForBalance : rawStatusForBalance.code || '';
+        const facilityBlocked = balanceStatusCode === 'status.blocked' || rawStatusForBalance.value === 'Blocked';
+        const availableBalance = facilityBlocked ? 0 : (loc.availableBalance ?? 0);
         const utilization = loc.utilizationPercentage ?? 0;
 
         // Normalize status: backend supplies loc.status {id, code, value} where code expected as status.active|inactive|suspended|closed
@@ -791,6 +795,9 @@ export class GeneralTabComponent {
           switch (legacyId) {
             case 200:
               inferredCode = 'status.active';
+              break;
+            case 250:
+              inferredCode = 'status.blocked';
               break;
             case 300:
               inferredCode = 'status.inactive';
@@ -808,7 +815,8 @@ export class GeneralTabComponent {
         if (!inferredCode) {
           // try to infer from value text
           const lowerVal = (normalizedValue || '').toLowerCase();
-          if (lowerVal.includes('active')) inferredCode = 'status.active';
+          if (lowerVal.includes('block')) inferredCode = 'status.blocked';
+          else if (lowerVal.includes('active')) inferredCode = 'status.active';
           else if (lowerVal.includes('suspend')) inferredCode = 'status.suspended';
           else if (lowerVal.includes('close')) inferredCode = 'status.closed';
           else inferredCode = 'status.inactive';

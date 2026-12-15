@@ -430,6 +430,32 @@ export class ClientsService {
     return this.http.delete(`/v1/clients/${clientId}/creditlines/${locId}/changeexpirydate/${commandId}`);
   }
 
+  submitLocFacilityStatusChange(clientId: string, locId: string, payload: any): Observable<any> {
+    return this.http.post(`/v1/clients/${clientId}/creditlines/${locId}/changefacilitystatus`, payload);
+  }
+
+  getPendingLocFacilityStatusChange(clientId: string, locId: string): Observable<any> {
+    return this.http.get(`/v1/clients/${clientId}/creditlines/${locId}/changefacilitystatus/pending`);
+  }
+
+  rejectLocFacilityStatusChange(
+    clientId: string,
+    locId: string,
+    commandId: number,
+    rejectionComment: string
+  ): Observable<any> {
+    const httpParams = new HttpParams().set('command', 'reject');
+    return this.http.post(
+      `/v1/clients/${clientId}/creditlines/${locId}/changefacilitystatus/${commandId}`,
+      { rejectionComment },
+      { params: httpParams }
+    );
+  }
+
+  withdrawLocFacilityStatusChange(clientId: string, locId: string, commandId: number): Observable<any> {
+    return this.http.delete(`/v1/clients/${clientId}/creditlines/${locId}/changefacilitystatus/${commandId}`);
+  }
+
   blockLocAmount(clientId: string, locId: string, payload: UpdateBlockedAmountRequest): Observable<any> {
     return this.http.post(`/v1/clients/${clientId}/creditlines/${locId}/blockamount`, payload);
   }

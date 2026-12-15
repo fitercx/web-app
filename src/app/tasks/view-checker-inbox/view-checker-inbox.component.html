@@ -77,6 +77,31 @@
           <span fxFlex="60%">{{ checkerInboxDetail.groupName }}</span>
         </div>
 
+        <ng-container *ngIf="checkerInboxDetail.actionName === 'CHANGEFACILITYSTATUS' && jsondata">
+          <h3 class="mat-h3" fxFlexFill>Facility status change</h3>
+          <mat-divider [inset]="true"></mat-divider>
+          <div fxFlexFill>
+            <span fxFlex="40%">Status:</span>
+            <span fxFlex="60%">{{ jsondata.oldStatus }} → {{ jsondata.targetStatus }}</span>
+          </div>
+          <div fxFlexFill>
+            <span fxFlex="40%">Reason:</span>
+            <span fxFlex="60%">{{ jsondata.reason }}</span>
+          </div>
+          <div fxFlexFill>
+            <span fxFlex="40%">Approved limit:</span>
+            <span fxFlex="60%">{{ jsondata.approvedLimit }}</span>
+          </div>
+          <div fxFlexFill>
+            <span fxFlex="40%">Approved facility amount:</span>
+            <span fxFlex="60%">{{ jsondata.approvedCreditFacilityAmount }}</span>
+          </div>
+          <div fxFlexFill>
+            <span fxFlex="40%">Utilization:</span>
+            <span fxFlex="60%">{{ jsondata.consumedAmount }}</span>
+          </div>
+        </ng-container>
+
         <ng-container *ngIf="checkerInboxDetail.actionName === 'CHANGEEXPIRYDATE' && jsondata">
           <h3 class="mat-h3" fxFlexFill>Expiry change</h3>
           <mat-divider [inset]="true"></mat-divider>

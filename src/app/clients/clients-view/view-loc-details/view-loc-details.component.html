@@ -59,6 +59,46 @@
           </div>
         </div>
 
+        <div class="expiry-pending-banner" *ngIf="pendingFacilityStatus?.commandId">
+          <p>
+            {{ pendingFacilityStatus.targetStatus === 'BLOCKED' ? 'Block' : 'Unblock' }} pending:
+            {{ pendingFacilityStatus.oldStatus }} → {{ pendingFacilityStatus.targetStatus }}, requested by
+            {{ pendingFacilityStatus.maker }} on {{ pendingFacilityStatus.requestedOn }}
+          </p>
+          <p *ngIf="pendingFacilityStatus.reason">Reason: {{ pendingFacilityStatus.reason }}</p>
+          <p>The facility stays {{ pendingFacilityStatus.oldStatus }} until a checker approves.</p>
+          <div class="expiry-pending-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              *ngIf="isFacilityStatusMaker()"
+              (click)="withdrawFacilityStatusChange()"
+            >
+              Withdraw
+            </button>
+            <ng-container *ngIf="!isFacilityStatusMaker()">
+              <button
+                mat-raised-button
+                color="primary"
+                type="button"
+                *mifosxHasPermission="'CHANGEFACILITYSTATUS_LINE_OF_CREDIT_CHECKER'"
+                (click)="approveFacilityStatusChange()"
+              >
+                Approve
+              </button>
+              <button
+                mat-stroked-button
+                color="warn"
+                type="button"
+                *mifosxHasPermission="'CHANGEFACILITYSTATUS_LINE_OF_CREDIT_CHECKER'"
+                (click)="rejectFacilityStatusChange()"
+              >
+                Reject
+              </button>
+            </ng-container>
+          </div>
+        </div>
+
         <mat-card-subtitle>
           <div fxLayout="row" fxLayout.lt-md="column">
             <div fxFlex="50%">
@@ -261,6 +301,20 @@
           </mat-icon>
           Update Approved Facility Limit
         </button>
+        <ng-container *mifosxHasPermission="'CHANGEFACILITYSTATUS_LINE_OF_CREDIT'">
+          <button mat-menu-item (click)="doAction('Block Facility')" *ngIf="isActive()">
+            <mat-icon matListIcon>
+              <fa-icon icon="ban" size="sm"></fa-icon>
+            </mat-icon>
+            Block facility
+          </button>
+          <button mat-menu-item (click)="doAction('Unblock Facility')" *ngIf="isBlocked()">
+            <mat-icon matListIcon>
+              <fa-icon icon="unlock" size="sm"></fa-icon>
+            </mat-icon>
+            Unblock facility
+          </button>
+        </ng-container>
         <ng-container *mifosxHasPermission="'CHANGEEXPIRYDATE_LINE_OF_CREDIT'">
           <button mat-menu-item (click)="doAction('Change Expiry Date')" *ngIf="canChangeExpiryDate()">
             <mat-icon matListIcon>
