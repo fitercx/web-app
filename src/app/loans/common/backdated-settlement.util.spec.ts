@@ -12,7 +12,13 @@ import {
   computeAuthoritativeSettlementCap,
   computePenaltyWaivedByBackdate,
   formatWaivedLpiMessage,
+  alreadyWaivedOverdueLpiNote,
+  backdatedLpiLeftOutOfAmountDue,
+  buildEmptyAmountGuidance,
   formatLpiWaivedAfterDateMessage,
+  isTransactionAmountEmpty,
+  transferSettlementSubtitle,
+  waivedOverdueLpiCharges,
   computeProjectedOverpayment,
   computeSavingsBalanceAsOf,
   computeScheduleCloseCap,
@@ -1189,5 +1195,145 @@ describe('backdated-settlement.util', () => {
     const message = buildBackdateLimitMessage('01 January 2026');
     expect(message).toContain('01 January 2026');
     expect(message).not.toContain('30 days');
+  });
+
+  const money = (value: number) => value.toFixed(2);
+
+  it('treats a blank amount as empty and keeps a typed 0.01', () => {
+    expect(isTransactionAmountEmpty('')).toBe(true);
+    expect(isTransactionAmountEmpty(null)).toBe(true);
+    expect(isTransactionAmountEmpty(undefined)).toBe(true);
+    expect(isTransactionAmountEmpty(0)).toBe(true);
+    expect(isTransactionAmountEmpty('0.01')).toBe(false);
+    expect(isTransactionAmountEmpty(0.01)).toBe(false);
+  });
+
+  it('names the selected date while the amount due is still loading', () => {
+    expect(
+      transferSettlementSubtitle({
+        templateLoading: true,
+        dateLabel: '01 December 2026',
+        amountEmpty: true,
+        emptyGuidance: 'stale amount due',
+        enteredAmountPreview: false,
+        enteredAmountExceedsCap: false,
+        closesLoan: true,
+        closureNotice: 'Closes loan'
+      })
+    ).toBe('Loading amount due for 01 December 2026…');
+  });
+
+  it('uses the empty-box guidance, a plain partial subtitle, or the close notice', () => {
+    expect(
+      transferSettlementSubtitle({
+        templateLoading: false,
+        dateLabel: '01 December 2026',
+        amountEmpty: true,
+        emptyGuidance: 'Amount due on 01 December 2026 is AED 41330.12.',
+        enteredAmountPreview: false,
+        enteredAmountExceedsCap: false,
+        closesLoan: false,
+        closureNotice: null
+      })
+    ).toBe('Amount due on 01 December 2026 is AED 41330.12.');
+
+    expect(
+      transferSettlementSubtitle({
+        templateLoading: false,
+        dateLabel: '01 December 2026',
+        amountEmpty: false,
+        emptyGuidance: '',
+        enteredAmountPreview: true,
+        enteredAmountExceedsCap: false,
+        closesLoan: false,
+        closureNotice: null
+      })
+    ).toBe('Partial payment — loan stays active');
+
+    expect(
+      transferSettlementSubtitle({
+        templateLoading: false,
+        dateLabel: '01 December 2026',
+        amountEmpty: false,
+        emptyGuidance: '',
+        enteredAmountPreview: true,
+        enteredAmountExceedsCap: false,
+        closesLoan: true,
+        closureNotice: 'Closes loan at AED 41330.12'
+      })
+    ).toBe('Closes loan at AED 41330.12');
+  });
+
+  it('measures a zero savings balance against the amount that closes the loan', () => {
+    const guidance = buildEmptyAmountGuidance({
+      currencySymbol: 'AED',
+      dueLabel: 'AED 41397.28',
+      dateLabel: '04 December 2026',
+      hasLinkedSavings: true,
+      available: 0,
+      closeAmount: 41330.12,
+      formatAmount: money
+    });
+    expect(guidance).toContain('Amount due on 04 December 2026 is AED 41397.28.');
+    expect(guidance).toContain('The box above is empty, so nothing will be transferred.');
+    expect(guidance).toContain('AED 0.00, which is AED 41330.12 short of the AED 41330.12 needed to close the loan');
+    expect(guidance).not.toContain('LPI after this date');
+  });
+
+  it('states the LPI left out of a backdated amount due', () => {
+    expect(backdatedLpiLeftOutOfAmountDue('AED', '67.16', '30-Nov')).toBe(
+      'AED 67.16 of late-payment interest after 30-Nov is left out of the amount due.'
+    );
+  });
+
+  it('lists waived overdue LPI and ignores other penalties', () => {
+    const charges = waivedOverdueLpiCharges([
+      {
+        chargeTimeType: { code: 'chargeTimeType.overdueInstallment' },
+        penalty: true,
+        waived: true,
+        amount: 33.58,
+        amountWaived: 33.58,
+        dueDate: [
+          2026,
+          11,
+          29
+        ]
+      },
+      {
+        chargeTimeType: { code: 'chargeTimeType.overdueInstallment' },
+        penalty: true,
+        waived: false,
+        amount: 33.58,
+        amountWaived: 0,
+        dueDate: [
+          2026,
+          11,
+          28
+        ]
+      },
+      {
+        chargeTimeType: { code: 'chargeTimeType.specifiedDueDate' },
+        penalty: true,
+        penaltyCharge: true,
+        waived: true,
+        amount: 10,
+        amountWaived: 10,
+        dueDate: [
+          2026,
+          11,
+          1
+        ]
+      }
+    ]);
+
+    expect(charges).toEqual([{ dueDate: [
+          2026,
+          11,
+          29
+        ], amount: 33.58 }]);
+    expect(alreadyWaivedOverdueLpiNote('AED', [{ amountLabel: '33.58', dueLabel: '29 November 2026' }])).toBe(
+      'Already waived LPI is not included in the amount due: AED 33.58 due 29 November 2026.'
+    );
   });
 });

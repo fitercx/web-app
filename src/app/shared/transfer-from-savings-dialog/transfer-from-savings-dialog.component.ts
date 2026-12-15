@@ -1,8 +1,8 @@
-import { Component, Inject, OnInit } from '@angular/core';
+import { Component, Inject, OnDestroy, OnInit } from '@angular/core';
 import { AbstractControl, UntypedFormBuilder, UntypedFormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { forkJoin, of, throwError, TimeoutError } from 'rxjs';
-import { catchError, finalize, switchMap, timeout } from 'rxjs/operators';
+import { forkJoin, of, Subscription, throwError, TimeoutError } from 'rxjs';
+import { catchError, filter, finalize, switchMap, tap, timeout } from 'rxjs/operators';
 
 import { AccountTransfersService } from 'app/account-transfers/account-transfers.service';
 import { Dates } from 'app/core/utils/dates';
@@ -19,6 +19,9 @@ import {
   buildBackdateLimitMessage,
   RepaymentPaymentAllocation,
   computeAuthoritativeSettlementCap,
+  alreadyWaivedOverdueLpiNote,
+  backdatedLpiLeftOutOfAmountDue,
+  buildEmptyAmountGuidance,
   computePenaltyWaivedByBackdate,
   computeSavingsBalanceAsOf,
   computeScheduleCloseCap,
@@ -27,7 +30,10 @@ import {
   computeUnearnedInterest,
   formatLpiWaivedAfterDateMessage,
   includeLpiWaiveFootnote,
+  isTransactionAmountEmpty,
   reconcileAsOfDateAmounts,
+  transferSettlementSubtitle,
+  waivedOverdueLpiCharges,
   applyEmiAmountCoverage
 } from 'app/loans/common/backdated-settlement.util';
 import { SettingsService } from 'app/settings/settings.service';
@@ -43,7 +49,7 @@ import {
   templateUrl: './transfer-from-savings-dialog.component.html',
   styleUrls: ['./transfer-from-savings-dialog.component.scss']
 })
-export class TransferFromSavingsDialogComponent implements OnInit {
+export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   transferForm: UntypedFormGroup;
   /**
    * Minimum Date allowed — backend-computed per loan and per environment by
@@ -121,6 +127,9 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   closureRefundNotice: string | null = null;
   /** From /template/penalties — true when value date equals a real EMI due date. */
   private onInstallmentDueDate = false;
+  private initialTemplateLoad?: Subscription;
+  private transactionDateReload?: Subscription;
+  private transactionAmountReload?: Subscription;
 
   constructor(
     private formBuilder: UntypedFormBuilder,
@@ -141,14 +150,25 @@ export class TransferFromSavingsDialogComponent implements OnInit {
     this.maxDate = new Date(business.getFullYear() + 5, business.getMonth(), business.getDate());
     this.createForm();
     this.loadInitialTemplate();
-    this.transferForm.get('transactionDate')?.valueChanges.subscribe((value: Date) => {
-      if (value) {
-        this.recomputeForTransactionDate(value);
-      }
-    });
-    this.transferForm.get('transactionAmount')?.valueChanges.subscribe(() => {
+    // One date pipeline. switchMap drops a slower response from an earlier date so the new date
+    // cannot be labeled with the previous date's amount due.
+    const transactionDate = this.transferForm.get('transactionDate');
+    this.transactionDateReload = transactionDate?.valueChanges
+      .pipe(
+        filter((value): value is Date => !!value),
+        tap(() => this.initialTemplateLoad?.unsubscribe()),
+        switchMap((value) => this.recomputeForTransactionDate(value))
+      )
+      .subscribe();
+    this.transactionAmountReload = this.transferForm.get('transactionAmount')?.valueChanges.subscribe(() => {
       this.onTransactionAmountEdited();
     });
+  }
+
+  ngOnDestroy(): void {
+    this.initialTemplateLoad?.unsubscribe();
+    this.transactionDateReload?.unsubscribe();
+    this.transactionAmountReload?.unsubscribe();
   }
 
   private onTransactionAmountEdited(): void {
@@ -181,7 +201,7 @@ export class TransferFromSavingsDialogComponent implements OnInit {
     const transactionDate = this.formatDate(this.transferForm.value.transactionDate);
     this.isTemplateLoading = true;
 
-    forkJoin({
+    this.initialTemplateLoad = forkJoin({
       repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate),
       penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
       // Client general-tab loan rows have no summary — always load authoritative outstanding here.
@@ -246,7 +266,7 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   /** Additional future LPI returned by /future-charges for the selected date (0 when not future). */
   private additionalFutureLpiAmount = 0;
 
-  private recomputeForTransactionDate(transactionDateValue: Date): void {
+  private recomputeForTransactionDate(transactionDateValue: Date) {
     const loanId = String(this.data.loan.id);
     const transactionDate = this.formatDate(transactionDateValue);
     const businessDate = this.settingsService.businessDate;
@@ -262,42 +282,40 @@ export class TransferFromSavingsDialogComponent implements OnInit {
         : null;
 
     this.isTemplateLoading = true;
-    forkJoin({
+    return forkJoin({
       penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
       repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate)
-    })
-      .pipe(
-        switchMap(({ penaltyTemplate, repaymentTemplate }: any) => {
-          this.repaymentTemplateData = repaymentTemplate;
-          if (isFutureDate) {
-            return this.loanService
-              .getFutureLPICharges(loanId, transactionDate)
-              .pipe(switchMap((futureLpi: any) => of({ penaltyTemplate, repaymentTemplate, futureLpi })));
-          }
-          return of({ penaltyTemplate, repaymentTemplate, futureLpi: null });
-        })
-      )
-      .subscribe({
-        next: ({ penaltyTemplate, futureLpi, repaymentTemplate }: any) => {
-          this.additionalFutureLpiAmount = Number(futureLpi?.totalLPIAmount || 0);
-          this.applyPenaltyTemplateForDate(
-            penaltyTemplate,
-            this.additionalFutureLpiAmount,
-            repaymentTemplate,
-            isBackdated
-          );
-          this.dueEmis = this.getDueEmisForDate(transactionDateValue);
-          this.refreshSavingsBalanceAsOfDate(transactionDateValue);
-          this.patchDefaultTransactionAmount();
-          this.isTemplateLoading = false;
-          this.validateTransactionAmount(true);
-        },
-        error: () => {
-          this.additionalFutureLpiAmount = 0;
-          this.isTemplateLoading = false;
-          this.validateTransactionAmount(true);
+    }).pipe(
+      switchMap(({ penaltyTemplate, repaymentTemplate }: any) => {
+        this.repaymentTemplateData = repaymentTemplate;
+        if (isFutureDate) {
+          return this.loanService
+            .getFutureLPICharges(loanId, transactionDate)
+            .pipe(switchMap((futureLpi: any) => of({ penaltyTemplate, repaymentTemplate, futureLpi })));
         }
-      });
+        return of({ penaltyTemplate, repaymentTemplate, futureLpi: null });
+      }),
+      tap(({ penaltyTemplate, futureLpi, repaymentTemplate }: any) => {
+        this.additionalFutureLpiAmount = Number(futureLpi?.totalLPIAmount || 0);
+        this.applyPenaltyTemplateForDate(
+          penaltyTemplate,
+          this.additionalFutureLpiAmount,
+          repaymentTemplate,
+          isBackdated
+        );
+        this.dueEmis = this.getDueEmisForDate(transactionDateValue);
+        this.refreshSavingsBalanceAsOfDate(transactionDateValue);
+        this.patchDefaultTransactionAmount();
+        this.isTemplateLoading = false;
+        this.validateTransactionAmount(true);
+      }),
+      catchError(() => {
+        this.additionalFutureLpiAmount = 0;
+        this.isTemplateLoading = false;
+        this.validateTransactionAmount(true);
+        return of(null);
+      })
+    );
   }
 
   /**
@@ -749,26 +767,28 @@ export class TransferFromSavingsDialogComponent implements OnInit {
 
   get summaryFootnotes(): Array<string | SettlementSummaryFootnote> {
     const notes: Array<string | SettlementSummaryFootnote> = [];
-    const waivedAlready = this.waivedLpiAlreadyBooked;
-    if (waivedAlready.count > 0 && waivedAlready.amount > 0.01) {
-      const chargeLabel = waivedAlready.count === 1 ? '1 LPI charge' : `${waivedAlready.count} LPI charges`;
-      notes.push(
-        `${this.currencySymbol} ${this.formatAmount(waivedAlready.amount)} from ${chargeLabel} is already waived and is not included in the amount due.`
-      );
+    const waivedAlready = this.waivedOverdueLpiNote();
+    if (waivedAlready) {
+      notes.push(waivedAlready);
     }
     if (this.isFutureDateSelected && this.additionalFutureLpiAmount > 0.01) {
       notes.push(
         `+${this.currencySymbol} ${this.formatAmount(this.additionalFutureLpiAmount)} projected LPI (preview)`
       );
     }
-    if (
-      includeLpiWaiveFootnote(this.willCloseLoan(this.displaySettlementTotal)) &&
-      this.penaltyWaivedByBackdate > 0.01
-    ) {
+    if (!this.isTemplateLoading && this.penaltyWaivedByBackdate > 0.01) {
       const selectedDateLabel = this.selectedTransactionDateShortLabel;
-      if (selectedDateLabel) {
+      if (selectedDateLabel && includeLpiWaiveFootnote(this.willCloseLoan(this.displaySettlementTotal))) {
         notes.push(
           formatLpiWaivedAfterDateMessage(
+            this.currencySymbol,
+            this.formatAmount(this.penaltyWaivedByBackdate),
+            selectedDateLabel
+          )
+        );
+      } else if (selectedDateLabel && this.isSelectedDateBackdated()) {
+        notes.push(
+          backdatedLpiLeftOutOfAmountDue(
             this.currencySymbol,
             this.formatAmount(this.penaltyWaivedByBackdate),
             selectedDateLabel
@@ -784,12 +804,17 @@ export class TransferFromSavingsDialogComponent implements OnInit {
     return Number(this.transferForm?.get('transactionAmount')?.value || 0);
   }
 
+  /** True only when the amount box is blank or not greater than zero. 0.01 is a real amount. */
+  get isAmountEmpty(): boolean {
+    return isTransactionAmountEmpty(this.transferForm?.get('transactionAmount')?.value);
+  }
+
   /**
    * Show how the typed amount will actually be posted. That includes the prefilled due total when the
    * loan strategy does not clear those due components (cross-EMI pays remaining principal first).
    */
   get isEnteredAmountPreview(): boolean {
-    if (this.enteredTransactionAmount <= 0.01) {
+    if (this.isAmountEmpty) {
       return false;
     }
     if (Math.abs(this.enteredTransactionAmount - this.dueAsOfDateTotal) > 0.01) {
@@ -844,58 +869,41 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   }
 
   get displaySettlementSubtitle(): string | null {
-    if (this.enteredTransactionAmount <= 0.01) {
-      return this.emptyAmountGuidance;
-    }
-    if (!this.isEnteredAmountPreview || this.enteredAmountExceedsCap) {
-      return null;
-    }
-    if (this.willCloseLoan(this.enteredTransactionAmount)) {
-      return this.buildClosureRefundNotice(this.enteredTransactionAmount);
-    }
-    return `Partial payment — loan stays active. Amount due on ${this.selectedTransactionDateLabel} is ${
-      this.currencySymbol
-    } ${this.formatAmount(this.dueAsOfDateTotal)}.`;
+    const amountEmpty = this.isAmountEmpty;
+    return transferSettlementSubtitle({
+      templateLoading: this.isTemplateLoading,
+      dateLabel: this.selectedTransactionDateLabel,
+      amountEmpty,
+      emptyGuidance: this.isTemplateLoading || !amountEmpty ? '' : this.emptyAmountGuidance,
+      enteredAmountPreview: this.isEnteredAmountPreview,
+      enteredAmountExceedsCap: this.enteredAmountExceedsCap,
+      closesLoan: this.willCloseLoan(this.enteredTransactionAmount),
+      closureNotice: this.buildClosureRefundNotice(this.enteredTransactionAmount)
+    });
   }
 
   /** Amount box is empty: the card is the amount due, not a payment that closes the loan. */
   private get emptyAmountGuidance(): string {
-    const dueLabel = `${this.currencySymbol} ${this.formatAmount(this.dueAsOfDateTotal)}`;
-    const dateLabel = this.selectedTransactionDateLabel || 'the selected date';
-    const parts = [
-      `Amount due on ${dateLabel} is ${dueLabel}. The box above is empty, so nothing will be transferred.`
-    ];
-    if (this.isSelectedDateBackdated()) {
-      parts.push('This date is backdated, so LPI after this date is left out of that amount due.');
-    }
-    const available = this.availableBalanceAsOfDate;
-    if (available > 0.01 && this.dueAsOfDateTotal > available + 0.01) {
-      const short = this.roundAmount(this.dueAsOfDateTotal - available);
-      parts.push(
-        `Available savings is ${this.currencySymbol} ${this.formatAmount(available)}, which is ${
-          this.currencySymbol
-        } ${this.formatAmount(short)} short, so this account cannot close the loan.`
-      );
-    }
-    return parts.join(' ');
+    return buildEmptyAmountGuidance({
+      currencySymbol: this.currencySymbol,
+      dueLabel: `${this.currencySymbol} ${this.formatAmount(this.dueAsOfDateTotal)}`,
+      dateLabel: this.selectedTransactionDateLabel,
+      hasLinkedSavings: !!this.linkedSavingsAccountId,
+      available: this.availableBalanceAsOfDate,
+      closeAmount: this.repaymentCapWithoutOverpay || this.dueAsOfDateTotal,
+      formatAmount: (value: number) => this.formatAmount(value)
+    });
   }
 
-  /** LPI charges already waived on the loan. These are not the backdated waiver preview. */
-  private get waivedLpiAlreadyBooked(): { count: number; amount: number } {
-    const charges = Array.isArray(this.loanCharges) ? this.loanCharges : [];
-    let count = 0;
-    let amount = 0;
-    for (const charge of charges) {
-      const isPenalty = !!(charge?.penalty || charge?.penaltyCharge);
-      const waivedAmount = Number(charge?.amountWaived || 0);
-      const waived = !!charge?.waived || waivedAmount > 0.01;
-      if (!isPenalty || !waived) {
-        continue;
-      }
-      count += 1;
-      amount += waivedAmount > 0.01 ? waivedAmount : Number(charge?.amount || 0);
-    }
-    return { count, amount: this.roundAmount(amount) };
+  /** Overdue LPI already waived on the loan, listed by due date. Not the backdated waiver preview. */
+  private waivedOverdueLpiNote(): string | null {
+    return alreadyWaivedOverdueLpiNote(
+      this.currencySymbol,
+      waivedOverdueLpiCharges(this.loanCharges).map((charge) => ({
+        amountLabel: this.formatAmount(charge.amount),
+        dueLabel: charge.dueDate ? this.formatDate(charge.dueDate) : 'unknown date'
+      }))
+    );
   }
 
   get displaySettlementFootnotes(): Array<string | SettlementSummaryFootnote> {
@@ -903,11 +911,13 @@ export class TransferFromSavingsDialogComponent implements OnInit {
       return this.summaryFootnotes;
     }
     const notes: Array<string | SettlementSummaryFootnote> = [...this.summaryFootnotes];
-    notes.unshift(
-      `Amount due on ${this.selectedTransactionDateLabel} is ${this.currencySymbol} ${this.formatAmount(
-        this.dueAsOfDateTotal
-      )}. The total above is the amount entered, not the amount due.`
-    );
+    if (!this.isTemplateLoading) {
+      notes.unshift(
+        `Amount due on ${this.selectedTransactionDateLabel} is ${this.currencySymbol} ${this.formatAmount(
+          this.dueAsOfDateTotal
+        )}. The total above is the amount entered, not the amount due.`
+      );
+    }
     if (this.enteredAmountExceedsCap) {
       return notes;
     }
@@ -924,7 +934,7 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   }
 
   get displaySettlementClosesLoan(): boolean {
-    if (this.enteredTransactionAmount <= 0.01 || this.enteredAmountExceedsCap) {
+    if (this.isAmountEmpty || this.enteredAmountExceedsCap) {
       return false;
     }
     return this.isEnteredAmountPreview ? this.paymentClosesLoan : this.settlementClosesLoan;
@@ -1117,12 +1127,6 @@ export class TransferFromSavingsDialogComponent implements OnInit {
   get amountErrorMessage(): string {
     const control = this.transferForm.get('transactionAmount');
     if (control?.hasError('positiveAmount')) {
-      if (this.dueAsOfDateTotal > 0.01) {
-        const dateLabel = this.selectedTransactionDateLabel || 'the selected date';
-        return `Enter a transaction amount greater than 0. Amount due on ${dateLabel} is ${
-          this.currencySymbol
-        } ${this.formatAmount(this.dueAsOfDateTotal)}.`;
-      }
       return 'Transaction Amount must be greater than 0';
     }
     if (control?.hasError('availableBalanceExceeded')) {
