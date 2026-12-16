@@ -128,8 +128,18 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   /** From /template/penalties — true when value date equals a real EMI due date. */
   private onInstallmentDueDate = false;
   private initialTemplateLoad?: Subscription;
+  /** Loan details, transfer template, and savings history. Not cancelled when the transaction date changes. */
+  private linkedAccountLoad?: Subscription;
+  private transferTemplateLoad?: Subscription;
   private transactionDateReload?: Subscription;
   private transactionAmountReload?: Subscription;
+  /**
+   * Calendar day already loaded or in flight. Material revalidates this control when `minDate` is applied,
+   * and that emits valueChanges for the same day. Those emissions must not cancel the open request.
+   */
+  private loadedTransactionDateKey: number | null = null;
+  /** Operator typed or cleared Transaction Amount. A date change must not replace that value. */
+  private transactionAmountEditedByUser = false;
 
   constructor(
     private formBuilder: UntypedFormBuilder,
@@ -149,13 +159,17 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
     const business = new Date(this.settingsService.businessDate);
     this.maxDate = new Date(business.getFullYear() + 5, business.getMonth(), business.getDate());
     this.createForm();
+    this.loadLinkedAccount();
     this.loadInitialTemplate();
     // One date pipeline. switchMap drops a slower response from an earlier date so the new date
     // cannot be labeled with the previous date's amount due.
     const transactionDate = this.transferForm.get('transactionDate');
     this.transactionDateReload = transactionDate?.valueChanges
       .pipe(
-        filter((value): value is Date => !!value),
+        filter((value): value is Date => {
+          const key = this.transactionDateKey(value);
+          return key != null && key !== this.loadedTransactionDateKey;
+        }),
         tap(() => this.initialTemplateLoad?.unsubscribe()),
         switchMap((value) => this.recomputeForTransactionDate(value))
       )
@@ -167,11 +181,14 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.initialTemplateLoad?.unsubscribe();
+    this.linkedAccountLoad?.unsubscribe();
+    this.transferTemplateLoad?.unsubscribe();
     this.transactionDateReload?.unsubscribe();
     this.transactionAmountReload?.unsubscribe();
   }
 
   private onTransactionAmountEdited(): void {
+    this.transactionAmountEditedByUser = true;
     this.submitErrorMessage = null;
     this.validateTransactionAmount();
   }
@@ -199,68 +216,85 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   private loadInitialTemplate(): void {
     const loanId = String(this.data.loan.id);
     const transactionDate = this.formatDate(this.transferForm.value.transactionDate);
+    this.loadedTransactionDateKey = this.transactionDateKey(this.transferForm.value.transactionDate);
     this.isTemplateLoading = true;
 
     this.initialTemplateLoad = forkJoin({
       repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate),
-      penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
-      // Client general-tab loan rows have no summary — always load authoritative outstanding here.
-      loanDetails: this.loanService.getLoanAccountResource(loanId, 'summary,repaymentSchedule,linkedAccount,charges')
-    })
-      .pipe(
-        switchMap((templates: any) => {
-          this.currency = templates.repaymentTemplate?.currency;
-          this.currencySymbol = this.currency?.displaySymbol || this.currency?.code || '';
-          this.repaymentTemplateData = templates.repaymentTemplate;
-          this.captureLinkedSavingsFromLoanDetails(templates.loanDetails);
-          this.applyLoanSummary(templates.loanDetails);
-          this.loanCharges = Array.isArray(templates.loanDetails?.charges) ? templates.loanDetails.charges : [];
-          // Remaining-principal baseline for full settlement (all EMIs), not current-installment only.
-          this.baselinePrincipalOutstanding = Number(templates.penaltyTemplate?.principalOutstanding || 0);
-          this.baselineRemainingPrincipalOutstanding = Number(
-            templates.penaltyTemplate?.remainingPrincipalOutstanding ||
-              templates.loanDetails?.summary?.principalOutstanding ||
-              templates.penaltyTemplate?.principalOutstanding ||
-              0
-          );
-          this.baselineInterestOutstanding = Number(templates.penaltyTemplate?.interestOutstanding || 0);
-          this.baselinePenaltyOutstanding = Number(templates.penaltyTemplate?.penaltyAmountDue || 0);
-          this.data.loan.repaymentSchedule =
-            templates.loanDetails?.repaymentSchedule || this.data.loan.repaymentSchedule;
-          this.applyPenaltyTemplateForDate(templates.penaltyTemplate, 0, templates.repaymentTemplate, false);
-          this.applyEarliestAllowedDate(templates.penaltyTemplate?.earliestAllowedTransactionDate);
-          this.dueEmis = this.getDueEmisForDate(this.transferForm.value.transactionDate);
-          this.patchDefaultTransactionAmount();
-          this.validateTransactionAmount(true);
+      penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate)
+    }).subscribe({
+      next: (templates: any) => {
+        this.currency = templates.repaymentTemplate?.currency;
+        this.currencySymbol = this.currency?.displaySymbol || this.currency?.code || '';
+        this.repaymentTemplateData = templates.repaymentTemplate;
+        // Remaining-principal baseline for full settlement (all EMIs), not current-installment only.
+        this.baselinePrincipalOutstanding = Number(templates.penaltyTemplate?.principalOutstanding || 0);
+        this.baselineRemainingPrincipalOutstanding = Number(
+          templates.penaltyTemplate?.remainingPrincipalOutstanding ||
+            this.loanSummary?.principalOutstanding ||
+            templates.penaltyTemplate?.principalOutstanding ||
+            0
+        );
+        this.baselineInterestOutstanding = Number(templates.penaltyTemplate?.interestOutstanding || 0);
+        this.baselinePenaltyOutstanding = Number(templates.penaltyTemplate?.penaltyAmountDue || 0);
+        this.applyPenaltyTemplateForDate(templates.penaltyTemplate, 0, templates.repaymentTemplate, false);
+        this.applyEarliestAllowedDate(templates.penaltyTemplate?.earliestAllowedTransactionDate);
+        this.dueEmis = this.getDueEmisForDate(this.transferForm.value.transactionDate);
+        this.patchDefaultTransactionAmount();
+        this.isTemplateLoading = false;
+        this.validateTransactionAmount(true);
+      },
+      error: () => {
+        this.isTemplateLoading = false;
+        this.validateTransactionAmount(true);
+      }
+    });
+  }
 
-          if (!this.linkedSavingsAccountId) {
-            this.refreshSavingsBalanceAsOfDate();
-            return of(null);
-          }
-          return forkJoin({
-            transferTemplate: this.accountTransfersService.newAccountTranferResource(this.linkedSavingsAccountId, '2', {
-              toAccountType: 1,
-              toAccountId: this.data.loan.id
-            }),
-            savingsAccount: this.savingsService
-              .getSavingsAccountData(String(this.linkedSavingsAccountId))
-              .pipe(catchError(() => of(null)))
-          });
-        })
-      )
+  /** Linked account and its balance. A date change does not cancel this. */
+  private loadLinkedAccount(): void {
+    const loanId = String(this.data.loan.id);
+    this.linkedAccountLoad = this.loanService
+      .getLoanAccountResource(loanId, 'summary,repaymentSchedule,linkedAccount,charges')
       .subscribe({
-        next: (result: any) => {
-          this.transferTemplate = result?.transferTemplate ?? result;
-          this.captureSavingsTransactions(result?.savingsAccount);
-          this.refreshSavingsBalanceAsOfDate();
-          this.isTemplateLoading = false;
-          this.validateTransactionAmount(true);
-        },
-        error: () => {
-          this.isTemplateLoading = false;
-          this.validateTransactionAmount(true);
+        next: (loanDetails: any) => {
+          this.captureLinkedSavingsFromLoanDetails(loanDetails);
+          this.applyLoanSummary(loanDetails);
+          this.loanCharges = Array.isArray(loanDetails?.charges) ? loanDetails.charges : [];
+          this.data.loan.repaymentSchedule = loanDetails?.repaymentSchedule || this.data.loan.repaymentSchedule;
+          this.loadTransferTemplate();
         }
       });
+  }
+
+  /**
+   * Loads the account-transfer template and savings history once the linked account is known.
+   * Kept off the date subscription: a date change must not abort this request.
+   */
+  private loadTransferTemplate(): void {
+    if (!this.linkedSavingsAccountId) {
+      this.refreshSavingsBalanceAsOfDate();
+      return;
+    }
+    this.transferTemplateLoad?.unsubscribe();
+    this.transferTemplateLoad = forkJoin({
+      transferTemplate: this.accountTransfersService
+        .newAccountTranferResource(this.linkedSavingsAccountId, '2', {
+          toAccountType: 1,
+          toAccountId: this.data.loan.id
+        })
+        .pipe(catchError(() => of(null))),
+      savingsAccount: this.savingsService
+        .getSavingsAccountData(String(this.linkedSavingsAccountId))
+        .pipe(catchError(() => of(null)))
+    }).subscribe((result) => {
+      if (result.transferTemplate) {
+        this.transferTemplate = result.transferTemplate;
+      }
+      this.captureSavingsTransactions(result.savingsAccount);
+      this.refreshSavingsBalanceAsOfDate();
+      this.validateTransactionAmount(true);
+    });
   }
 
   /** Additional future LPI returned by /future-charges for the selected date (0 when not future). */
@@ -281,6 +315,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
           'date instead.'
         : null;
 
+    this.loadedTransactionDateKey = this.transactionDateKey(transactionDateValue);
     this.isTemplateLoading = true;
     return forkJoin({
       penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
@@ -573,6 +608,10 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   }
 
   private patchDefaultTransactionAmount(): void {
+    // A typed or cleared amount stays. The card shows the new date's amount due beside it.
+    if (this.transactionAmountEditedByUser) {
+      return;
+    }
     if (this.isCrossEmiStrategy) {
       const overdue = this.crossEmiOverdueTotal;
       this.transferForm.patchValue({ transactionAmount: overdue > 0.01 ? overdue : '' }, { emitEvent: false });
@@ -1127,7 +1166,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   get amountErrorMessage(): string {
     const control = this.transferForm.get('transactionAmount');
     if (control?.hasError('positiveAmount')) {
-      return 'Transaction Amount must be greater than 0';
+      return this.positiveAmountErrorMessage();
     }
     if (control?.hasError('availableBalanceExceeded')) {
       return `Amount exceeds Available Balance as of the selected date (${this.currencySymbol} ${this.formatAmount(
@@ -1138,6 +1177,19 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
       return `Maximum ${this.currencySymbol} ${this.formatAmount(this.repaymentCapWithoutOverpay)} — overpayment is not allowed`;
     }
     return '';
+  }
+
+  /** Empty or zero amount: name the amount due for the selected date, not only that it must be greater than 0. */
+  private positiveAmountErrorMessage(): string {
+    const base = 'Transaction Amount must be greater than 0';
+    const dateLabel = this.selectedTransactionDateLabel;
+    if (!dateLabel) {
+      return base;
+    }
+    if (this.isTemplateLoading || !this.currencySymbol) {
+      return `${base}. Amount due on ${dateLabel} is still loading.`;
+    }
+    return `${base}. Amount due on ${dateLabel} is ${this.currencySymbol} ${this.formatAmount(this.dueAsOfDateTotal)}.`;
   }
 
   /**
@@ -1271,6 +1323,10 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
 
   private formatDate(value: any): string {
     return this.dateUtils.formatDate(value, this.settingsService.dateFormat);
+  }
+
+  private transactionDateKey(value: any): number | null {
+    return this.toComparableDate(value)?.getTime() ?? null;
   }
 
   private toComparableDate(value: any): Date | null {
