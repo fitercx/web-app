@@ -316,6 +316,7 @@ export class TransactionsTabComponent implements OnInit {
     if (subType.code.endsWith('.emiTransfer')) {
       return 'EMI_TRANSFER';
     }
+    // Matches savingsAccountTransactionSubType.internalTransfer from fineract#351.
     if (subType.code.endsWith('.internalTransfer')) {
       return 'INTERNAL_TRANSFER';
     }
