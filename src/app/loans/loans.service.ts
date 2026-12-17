@@ -612,6 +612,13 @@ export class LoansService {
   }
 
   /**
+   * Removes a loan charge. An unpaid early-settlement fee can be removed from an active loan.
+   */
+  deleteLoanCharge(accountId: string, chargeId: any): Observable<any> {
+    return this.http.delete(`/loans/${accountId}/charges/${chargeId}`);
+  }
+
+  /**
    * @param {string} accountId Loans Account Id
    * @param {any} data Adjust Installment Date Data
    * @returns {Observable<any>}

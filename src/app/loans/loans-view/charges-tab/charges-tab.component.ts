@@ -270,6 +270,48 @@ export class ChargesTabComponent implements OnInit {
     });
   }
 
+  /** Unpaid early-settlement fee on an open loan. A paid fee stays, because removing it would unwind a collection. */
+  canRemoveEarlySettlementCharge(charge: any): boolean {
+    const openLoan = this.status === 'Active' || this.status === 'Overpaid';
+    return (
+      openLoan &&
+      !this.isReadOnlyView &&
+      this.isEarlySettlementChargeName(charge?.name) &&
+      !charge?.paid &&
+      !charge?.waived &&
+      !charge?.isReversed &&
+      Number(charge?.amountPaid || 0) === 0 &&
+      Number(charge?.amountOutstanding || 0) > 0
+    );
+  }
+
+  removeEarlySettlementCharge(charge: any) {
+    const removeChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
+      data: {
+        heading: 'Remove early settlement fee',
+        dialogContext: `Remove ${charge.name} from this loan? Foreclosure will not charge it after it is removed.`,
+        type: 'Basic'
+      }
+    });
+    removeChargeDialogRef.afterClosed().subscribe((response: any) => {
+      if (response.confirm) {
+        this.loansService.deleteLoanCharge(this.loanDetails.id, charge.id).subscribe(() => {
+          this.reload();
+        });
+      }
+    });
+  }
+
+  private isEarlySettlementChargeName(name: string): boolean {
+    const lowerName = (name || '').toLowerCase();
+    return (
+      lowerName.includes('foreclosure') ||
+      lowerName.includes('early settlement') ||
+      lowerName.includes('prepayment') ||
+      lowerName.includes('early closure')
+    );
+  }
+
   /**
    * Waive's the charge
    * @param {any} chargeId Charge Id
