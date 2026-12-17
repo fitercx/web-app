@@ -372,6 +372,116 @@ export function formatLpiWaivedAfterDateMessage(
   return `${currencySymbol} ${amountLabel} of late-payment interest accrued after ${selectedDateLabel} will be waived and is not charged.`;
 }
 
+/** Blank, missing, or not greater than zero. A typed 0.01 is an amount, not an empty box. */
+export function isTransactionAmountEmpty(raw: unknown): boolean {
+  return raw === '' || raw === null || raw === undefined || Number(raw) <= 0;
+}
+
+/**
+ * Card subtitle for Transfer from Savings.
+ * While templates are loading, the selected date must not be paired with the previous date's amount.
+ */
+export function transferSettlementSubtitle(input: {
+  templateLoading: boolean;
+  dateLabel: string;
+  amountEmpty: boolean;
+  emptyGuidance: string;
+  enteredAmountPreview: boolean;
+  enteredAmountExceedsCap: boolean;
+  closesLoan: boolean;
+  closureNotice: string | null;
+}): string | null {
+  if (input.templateLoading) {
+    const dateLabel = input.dateLabel || 'the selected date';
+    return `Loading amount due for ${dateLabel}…`;
+  }
+  if (input.amountEmpty) {
+    return input.emptyGuidance;
+  }
+  if (!input.enteredAmountPreview || input.enteredAmountExceedsCap) {
+    return null;
+  }
+  if (input.closesLoan) {
+    return input.closureNotice;
+  }
+  return 'Partial payment — loan stays active';
+}
+
+/** Empty amount box: state the amount due, and the savings shortfall against the amount that closes the loan. */
+export function buildEmptyAmountGuidance(input: {
+  currencySymbol: string;
+  dueLabel: string;
+  dateLabel: string;
+  hasLinkedSavings: boolean;
+  available: number;
+  closeAmount: number;
+  formatAmount: (value: number) => string;
+}): string {
+  const dateLabel = input.dateLabel || 'the selected date';
+  const parts = [
+    `Amount due on ${dateLabel} is ${input.dueLabel}. The box above is empty, so nothing will be transferred.`
+  ];
+  const closeAmount = roundAmount(input.closeAmount);
+  const available = roundAmount(input.available);
+  if (input.hasLinkedSavings && closeAmount > available + 0.01) {
+    const short = roundAmount(closeAmount - available);
+    parts.push(
+      `Available savings is ${input.currencySymbol} ${input.formatAmount(available)}, which is ${
+        input.currencySymbol
+      } ${input.formatAmount(short)} short of the ${input.currencySymbol} ${input.formatAmount(
+        closeAmount
+      )} needed to close the loan, so this account cannot close the loan.`
+    );
+  }
+  return parts.join(' ');
+}
+
+/** LPI after the selected date that the amount due leaves out. Shown when that payment does not itself close the loan. */
+export function backdatedLpiLeftOutOfAmountDue(currencySymbol: string, amountLabel: string, dateLabel: string): string {
+  return `${currencySymbol} ${amountLabel} of late-payment interest after ${dateLabel} is left out of the amount due.`;
+}
+
+export interface WaivedOverdueLpiCharge {
+  dueDate?: unknown;
+  amount: number;
+}
+
+/** Overdue-installment LPI already waived. Other penalty charges are not LPI. */
+export function waivedOverdueLpiCharges(charges: unknown): WaivedOverdueLpiCharge[] {
+  if (!Array.isArray(charges)) {
+    return [];
+  }
+  const waived: WaivedOverdueLpiCharge[] = [];
+  for (const charge of charges) {
+    if (charge?.chargeTimeType?.code !== 'chargeTimeType.overdueInstallment') {
+      continue;
+    }
+    const waivedAmount = Number(charge?.amountWaived || 0);
+    const isWaived = !!charge?.waived || waivedAmount > 0.01;
+    if (!isWaived) {
+      continue;
+    }
+    const amount = roundAmount(waivedAmount > 0.01 ? waivedAmount : Number(charge?.amount || 0));
+    if (amount <= 0.01) {
+      continue;
+    }
+    waived.push({ dueDate: charge?.dueDate, amount });
+  }
+  return waived;
+}
+
+/** One line listing each already-waived overdue LPI charge. Amount and date labels are already formatted. */
+export function alreadyWaivedOverdueLpiNote(
+  currencySymbol: string,
+  charges: Array<{ amountLabel: string; dueLabel: string }>
+): string | null {
+  if (!charges.length) {
+    return null;
+  }
+  const listed = charges.map((charge) => `${currencySymbol} ${charge.amountLabel} due ${charge.dueLabel}`).join(', ');
+  return `Already waived LPI is not included in the amount due: ${listed}.`;
+}
+
 /**
  * Interest on the loan ledger (full EMI period) minus pro-rated interest due as of the selected date.
  * Positive when paying before the installment due date — shown as unearned / waived interest.
