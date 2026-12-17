@@ -48,7 +48,9 @@ export class TransactionsTabComponent implements OnInit {
     { value: 'WITHDRAWAL_DISBURSAL', label: 'Withdrawal - Disbursal' },
     { value: 'WITHDRAWAL_REFUND', label: 'Withdrawal - Refund' },
     { value: 'WITHDRAWAL_EMI_TRANSFER', label: 'Withdrawal - EMI Transfer' },
+    { value: 'WITHDRAWAL_INTERNAL_TRANSFER', label: 'Withdrawal - Internal Transfer' },
     { value: 'DEPOSIT_FORECLOSURE_REFUND', label: 'Deposit - Foreclosure Refund' },
+    { value: 'DEPOSIT_INTERNAL_TRANSFER', label: 'Deposit - Internal Transfer' },
     { value: 'CHARGE_REVERSAL', label: 'Charge Reversal' }
   ];
   /** Columns to be displayed in transactions table. */
@@ -259,8 +261,14 @@ export class TransactionsTabComponent implements OnInit {
     if (transactionTypeFilter === 'WITHDRAWAL_EMI_TRANSFER') {
       return parentType === 'WITHDRAWAL' && subType === 'EMI_TRANSFER';
     }
+    if (transactionTypeFilter === 'WITHDRAWAL_INTERNAL_TRANSFER') {
+      return parentType === 'WITHDRAWAL' && subType === 'INTERNAL_TRANSFER';
+    }
     if (transactionTypeFilter === 'DEPOSIT_FORECLOSURE_REFUND') {
       return parentType === 'DEPOSIT' && subType === 'FORECLOSURE_REFUND';
+    }
+    if (transactionTypeFilter === 'DEPOSIT_INTERNAL_TRANSFER') {
+      return parentType === 'DEPOSIT' && subType === 'INTERNAL_TRANSFER';
     }
     return parentType === transactionTypeFilter;
   }
@@ -307,6 +315,9 @@ export class TransactionsTabComponent implements OnInit {
     }
     if (subType.code.endsWith('.emiTransfer')) {
       return 'EMI_TRANSFER';
+    }
+    if (subType.code.endsWith('.internalTransfer')) {
+      return 'INTERNAL_TRANSFER';
     }
     if (subType.code.endsWith('.foreclosureRefund')) {
       return 'FORECLOSURE_REFUND';
