@@ -22,6 +22,10 @@ import { InputBase } from 'app/shared/form-dialog/formfield/model/input-base';
 import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicker-base';
 import { Dates } from 'app/core/utils/dates';
 import { installmentNumberForPenaltyCharge } from 'app/loans/common/backdated-settlement.util';
+import {
+  isPartiallyPaidLpi as chargeIsPartiallyPaidLpi,
+  PARTIAL_PAID_LPI_WAIVE_TOOLTIP
+} from 'app/loans/common/partial-paid-lpi-waive.util';
 import { SystemService } from 'app/system/system.service';
 import { GlobalConfiguration } from 'app/system/configurations/global-configurations-tab/configuration.model';
 import { TranslateService } from '@ngx-translate/core';
@@ -42,6 +46,7 @@ export class ChargesTabComponent implements OnInit {
   isReadOnlyView = false;
   /** Temporary UI gate. The backend LPI reversal workflow remains available for controlled testing. */
   readonly lpiReversalAvailable = false;
+  readonly partialPaidLpiWaiveTooltip = PARTIAL_PAID_LPI_WAIVE_TOOLTIP;
   /** Columns to be displayed in charges table. */
   displayedColumns: string[] = [];
   private readonly editableColumns: string[] = [
@@ -270,11 +275,24 @@ export class ChargesTabComponent implements OnInit {
     });
   }
 
+  isPartiallyPaidLpi(charge: any): boolean {
+    return chargeIsPartiallyPaidLpi(charge);
+  }
+
+  /** True when any overdue penalty on this loan is partially paid, which blocks bulk waive. */
+  hasPartiallyPaidLpi(): boolean {
+    return (this.chargesData || []).some((charge: any) => this.isPartiallyPaidLpi(charge));
+  }
+
   /**
    * Waive's the charge
    * @param {any} chargeId Charge Id
    */
   waiveCharge(chargeId: any) {
+    const charge = (this.chargesData || []).find((item: any) => item.id === chargeId);
+    if (this.isPartiallyPaidLpi(charge)) {
+      return;
+    }
     const waiveChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
       data: {
         heading: this.translateService.instant('labels.heading.Waive Charge'),
@@ -443,6 +461,9 @@ export class ChargesTabComponent implements OnInit {
    * Opens the bulk waive charges dialog
    */
   openBulkWaiveDialog() {
+    if (this.hasPartiallyPaidLpi()) {
+      return;
+    }
     const dialogRef = this.dialog.open(BulkWaiveChargesDialogComponent, {
       width: '600px',
       data: {

@@ -16,11 +16,12 @@
       {{ 'labels.buttons.Pay' | translate }}
     </button>
   </span>
-  <span *ngIf="allowWaive">
+  <span *ngIf="allowWaive" [matTooltip]="waiveDisabledBecausePartialPaidLpi ? partialPaidLpiWaiveTooltip : null">
     <button
       mat-raised-button
       color="primary"
       *mifosxHasPermission="'WAIVE_SAVINGSACCOUNTCHARGE'"
+      [disabled]="waiveDisabledBecausePartialPaidLpi"
       (click)="waiveCharge()"
     >
       <fa-icon icon="flag" class="m-r-10"></fa-icon>
