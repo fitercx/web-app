@@ -171,6 +171,18 @@
         >
           <i class="fa fa-dollar"></i>
         </button>
+        <span *ngIf="canRemoveEarlySettlementCharge(charge)">
+          <button
+            class="account-action-button"
+            mat-raised-button
+            color="warn"
+            matTooltip="Remove early settlement fee"
+            *mifosxHasPermission="'DELETE_LOANCHARGE'"
+            (click)="routeEdit($event); removeEarlySettlementCharge(charge)"
+          >
+            <i class="fa fa-trash"></i>
+          </button>
+        </span>
         <button
           class="account-action-button"
           mat-raised-button
