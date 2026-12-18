@@ -17,6 +17,7 @@ import { InputBase } from 'app/shared/form-dialog/formfield/model/input-base';
 import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicker-base';
 import { Dates } from 'app/core/utils/dates';
 import { TranslateService } from '@ngx-translate/core';
+import { isPartiallyPaidLpi, PARTIAL_PAID_LPI_WAIVE_TOOLTIP } from 'app/loans/common/partial-paid-lpi-waive.util';
 
 /**
  * View Charge Component.
@@ -33,6 +34,8 @@ export class ViewChargeComponent {
   loansAccountData: any;
   allowPayCharge = true;
   allowWaive = true;
+  waiveDisabledBecausePartialPaidLpi = false;
+  readonly partialPaidLpiWaiveTooltip = PARTIAL_PAID_LPI_WAIVE_TOOLTIP;
 
   /**
    * Retrieves the Charge data from `resolve`.
@@ -56,6 +59,7 @@ export class ViewChargeComponent {
       this.chargeData = data.loansAccountCharge;
       this.allowPayCharge = this.chargeData.chargePayable && !this.chargeData.paid;
       this.allowWaive = !this.chargeData.chargeTimeType.waived;
+      this.waiveDisabledBecausePartialPaidLpi = isPartiallyPaidLpi(this.chargeData);
       this.loansAccountData = data.loanDetailsData;
     });
   }
@@ -103,6 +107,9 @@ export class ViewChargeComponent {
    * Waive's the charge
    */
   waiveCharge() {
+    if (this.waiveDisabledBecausePartialPaidLpi) {
+      return;
+    }
     const waiveChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
       data: {
         heading: this.translateService.instant('labels.heading.Waive Charge'),
