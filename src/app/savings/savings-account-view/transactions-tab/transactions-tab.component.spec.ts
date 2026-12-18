@@ -254,6 +254,52 @@ describe('TransactionsTabComponent', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
+  it('filters and labels a same-client internal transfer', () => {
+    const internalTransfer = {
+      value: 5,
+      code: 'savingsAccountTransactionSubType.internalTransfer',
+      displayName: 'Internal Transfer'
+    };
+    const withdrawal = baseTransaction({
+      id: 10,
+      transactionType: {
+        ...baseTransaction().transactionType,
+        id: 2,
+        code: 'savingsAccountTransactionType.withdrawal',
+        value: 'Withdrawal',
+        deposit: false,
+        withdrawal: true
+      },
+      transactionSubType: internalTransfer
+    });
+    const deposit = baseTransaction({
+      id: 11,
+      transactionSubType: internalTransfer
+    });
+    const plainWithdrawal = baseTransaction({
+      id: 12,
+      transactionType: {
+        ...baseTransaction().transactionType,
+        id: 2,
+        code: 'savingsAccountTransactionType.withdrawal',
+        value: 'Withdrawal',
+        deposit: false,
+        withdrawal: true
+      }
+    });
+
+    expect(component.matchesTransactionTypeFilter(withdrawal, 'WITHDRAWAL_INTERNAL_TRANSFER')).toBe(true);
+    expect(component.matchesTransactionTypeFilter(deposit, 'WITHDRAWAL_INTERNAL_TRANSFER')).toBe(false);
+    expect(component.matchesTransactionTypeFilter(plainWithdrawal, 'WITHDRAWAL_INTERNAL_TRANSFER')).toBe(false);
+
+    expect(component.matchesTransactionTypeFilter(deposit, 'DEPOSIT_INTERNAL_TRANSFER')).toBe(true);
+    expect(component.matchesTransactionTypeFilter(withdrawal, 'DEPOSIT_INTERNAL_TRANSFER')).toBe(false);
+    expect(component.matchesTransactionTypeFilter(plainWithdrawal, 'DEPOSIT_INTERNAL_TRANSFER')).toBe(false);
+
+    expect(component.transactionTypeLabel(withdrawal)).toBe('Withdrawal - Internal Transfer');
+    expect(component.transactionTypeBadgeClass(withdrawal)).toBe('transaction-type-internal-transfer');
+  });
+
   it('keeps hide reversed filtering behaviour', () => {
     component.transactionsData = [
       baseTransaction({ id: 1, reversed: true }),
