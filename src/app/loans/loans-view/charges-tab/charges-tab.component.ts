@@ -22,6 +22,7 @@ import { InputBase } from 'app/shared/form-dialog/formfield/model/input-base';
 import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicker-base';
 import { Dates } from 'app/core/utils/dates';
 import { installmentNumberForPenaltyCharge } from 'app/loans/common/backdated-settlement.util';
+import { isEarlySettlementChargeName } from 'app/loans/common/early-settlement-charge.util';
 import { SystemService } from 'app/system/system.service';
 import { GlobalConfiguration } from 'app/system/configurations/global-configurations-tab/configuration.model';
 import { TranslateService } from '@ngx-translate/core';
@@ -276,7 +277,7 @@ export class ChargesTabComponent implements OnInit {
     return (
       openLoan &&
       !this.isReadOnlyView &&
-      this.isEarlySettlementChargeName(charge?.name) &&
+      isEarlySettlementChargeName(charge?.name) &&
       !charge?.paid &&
       !charge?.waived &&
       !charge?.isReversed &&
@@ -288,8 +289,10 @@ export class ChargesTabComponent implements OnInit {
   removeEarlySettlementCharge(charge: any) {
     const removeChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
       data: {
-        heading: 'Remove early settlement fee',
-        dialogContext: `Remove ${charge.name} from this loan? Foreclosure will not charge it after it is removed.`,
+        heading: this.translateService.instant('labels.heading.Remove early settlement fee'),
+        dialogContext: `${this.translateService.instant('labels.dialogContext.Remove')} ${charge.name} ${this.translateService.instant(
+          'labels.dialogContext.from this loan? Foreclosure will not charge it after it is removed.'
+        )}`,
         type: 'Basic'
       }
     });
@@ -300,16 +303,6 @@ export class ChargesTabComponent implements OnInit {
         });
       }
     });
-  }
-
-  private isEarlySettlementChargeName(name: string): boolean {
-    const lowerName = (name || '').toLowerCase();
-    return (
-      lowerName.includes('foreclosure') ||
-      lowerName.includes('early settlement') ||
-      lowerName.includes('prepayment') ||
-      lowerName.includes('early closure')
-    );
   }
 
   /**

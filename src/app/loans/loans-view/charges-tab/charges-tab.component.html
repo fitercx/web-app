@@ -176,7 +176,7 @@
             class="account-action-button"
             mat-raised-button
             color="warn"
-            matTooltip="Remove early settlement fee"
+            matTooltip="{{ 'tooltips.Remove Early Settlement Fee' | translate }}"
             *mifosxHasPermission="'DELETE_LOANCHARGE'"
             (click)="routeEdit($event); removeEarlySettlementCharge(charge)"
           >

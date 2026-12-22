@@ -7,6 +7,7 @@ import { Router, ActivatedRoute } from '@angular/router';
 import { LoansService } from '../../../loans.service';
 import { SettingsService } from 'app/settings/settings.service';
 import { Dates } from 'app/core/utils/dates';
+import { isEarlySettlementChargeName } from 'app/loans/common/early-settlement-charge.util';
 
 /**
  * Create Add Loan Charge component.
@@ -76,11 +77,16 @@ export class AddLoanChargeComponent implements OnInit {
       const chargeDetails = this.loanChargeOptions.find((option) => {
         return option.id === chargeId;
       });
-      this.earlySettlementChargeSelected = this.isEarlySettlementChargeName(chargeDetails.name);
-      this.minDate = this.earlySettlementChargeSelected ? this.startOfToday() : new Date(2000, 0, 1);
+      this.earlySettlementChargeSelected = isEarlySettlementChargeName(chargeDetails.name);
+      this.minDate = this.earlySettlementChargeSelected ? this.startOfBusinessDate() : new Date(2000, 0, 1);
       if (chargeDetails.chargeTimeType.id === 2) {
-        const dueDate = this.earlySettlementChargeSelected ? this.startOfToday() : '';
-        this.loanChargeForm.addControl('dueDate', new UntypedFormControl(dueDate, Validators.required));
+        const dueDate = this.earlySettlementChargeSelected ? this.startOfBusinessDate() : '';
+        const dueDateCtrl = this.loanChargeForm.get('dueDate');
+        if (dueDateCtrl) {
+          dueDateCtrl.setValue(dueDate);
+        } else {
+          this.loanChargeForm.addControl('dueDate', new UntypedFormControl(dueDate, Validators.required));
+        }
       } else {
         this.loanChargeForm.removeControl('dueDate');
       }
@@ -128,19 +134,9 @@ export class AddLoanChargeComponent implements OnInit {
     });
   }
 
-  private isEarlySettlementChargeName(name: string): boolean {
-    const lowerName = (name || '').toLowerCase();
-    return (
-      lowerName.includes('foreclosure') ||
-      lowerName.includes('early settlement') ||
-      lowerName.includes('prepayment') ||
-      lowerName.includes('early closure')
-    );
-  }
-
-  private startOfToday(): Date {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return today;
+  private startOfBusinessDate(): Date {
+    const businessDate = new Date(this.settingsService.businessDate);
+    businessDate.setHours(0, 0, 0, 0);
+    return businessDate;
   }
 }

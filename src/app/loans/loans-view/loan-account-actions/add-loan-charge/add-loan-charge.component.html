@@ -52,7 +52,10 @@
               <strong>{{ 'labels.commons.required' | translate }}</strong>
             </mat-error>
             <mat-hint *ngIf="earlySettlementChargeSelected">
-              Stays unpaid until foreclosure. You can remove it from Charges while nothing has been paid against it.
+              {{
+                'labels.text.Stays unpaid until foreclosure. You can remove it from Charges while nothing has been paid against it.'
+                  | translate
+              }}
             </mat-hint>
           </mat-form-field>
         </div>
