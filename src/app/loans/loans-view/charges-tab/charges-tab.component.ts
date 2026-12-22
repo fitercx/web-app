@@ -22,6 +22,7 @@ import { InputBase } from 'app/shared/form-dialog/formfield/model/input-base';
 import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicker-base';
 import { Dates } from 'app/core/utils/dates';
 import { installmentNumberForPenaltyCharge } from 'app/loans/common/backdated-settlement.util';
+import { isEarlySettlementChargeName } from 'app/loans/common/early-settlement-charge.util';
 import { SystemService } from 'app/system/system.service';
 import { GlobalConfiguration } from 'app/system/configurations/global-configurations-tab/configuration.model';
 import { TranslateService } from '@ngx-translate/core';
@@ -266,6 +267,40 @@ export class ChargesTabComponent implements OnInit {
           .subscribe(() => {
             this.reload();
           });
+      }
+    });
+  }
+
+  /** Unpaid early-settlement fee on an open loan. A paid fee stays, because removing it would unwind a collection. */
+  canRemoveEarlySettlementCharge(charge: any): boolean {
+    const openLoan = this.status === 'Active' || this.status === 'Overpaid';
+    return (
+      openLoan &&
+      !this.isReadOnlyView &&
+      isEarlySettlementChargeName(charge?.name) &&
+      !charge?.paid &&
+      !charge?.waived &&
+      !charge?.isReversed &&
+      Number(charge?.amountPaid || 0) === 0 &&
+      Number(charge?.amountOutstanding || 0) > 0
+    );
+  }
+
+  removeEarlySettlementCharge(charge: any) {
+    const removeChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
+      data: {
+        heading: this.translateService.instant('labels.heading.Remove early settlement fee'),
+        dialogContext: `${this.translateService.instant('labels.dialogContext.Remove')} ${charge.name} ${this.translateService.instant(
+          'labels.dialogContext.from this loan? Foreclosure will not charge it after it is removed.'
+        )}`,
+        type: 'Basic'
+      }
+    });
+    removeChargeDialogRef.afterClosed().subscribe((response: any) => {
+      if (response.confirm) {
+        this.loansService.deleteLoanCharge(this.loanDetails.id, charge.id).subscribe(() => {
+          this.reload();
+        });
       }
     });
   }
