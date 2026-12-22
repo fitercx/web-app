@@ -9,12 +9,8 @@
     </div>
 
     <div fxLayout="row" fxLayoutAlign="end center" *ngIf="hasOverdueCharges()">
-      <span
-        [matTooltip]="
-          hasPartiallyPaidLpi() ? partialPaidLpiWaiveTooltip : ('tooltips.Bulk Waive Overdue Charges' | translate)
-        "
-      >
-        <button mat-raised-button color="primary" [disabled]="hasPartiallyPaidLpi()" (click)="openBulkWaiveDialog()">
+      <span [matTooltip]="'tooltips.Bulk Waive Overdue Charges' | translate">
+        <button mat-raised-button color="primary" (click)="openBulkWaiveDialog()">
           <mat-icon>flag</mat-icon>
           {{ 'labels.buttons.Bulk Waive Charges' | translate }}
         </button>

@@ -23,7 +23,9 @@ import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicke
 import { Dates } from 'app/core/utils/dates';
 import { installmentNumberForPenaltyCharge } from 'app/loans/common/backdated-settlement.util';
 import {
+  bulkWaiveSelectionIncludesPartiallyPaidLpi,
   isPartiallyPaidLpi as chargeIsPartiallyPaidLpi,
+  PARTIAL_PAID_LPI_BULK_SELECTION_MESSAGE,
   PARTIAL_PAID_LPI_WAIVE_TOOLTIP
 } from 'app/loans/common/partial-paid-lpi-waive.util';
 import { SystemService } from 'app/system/system.service';
@@ -279,9 +281,21 @@ export class ChargesTabComponent implements OnInit {
     return chargeIsPartiallyPaidLpi(charge);
   }
 
-  /** True when any overdue penalty on this loan is partially paid, which blocks bulk waive. */
-  hasPartiallyPaidLpi(): boolean {
-    return (this.chargesData || []).some((charge: any) => this.isPartiallyPaidLpi(charge));
+  /** True when the chosen bulk selection includes a partially paid LPI. Unpaid LPI outside that selection stay waivable. */
+  bulkSelectionIncludesPartiallyPaidLpi(selection: {
+    waiveAll?: boolean;
+    selectedEmiNumbers?: number[] | null;
+    startDate?: Date | null;
+    endDate?: Date | null;
+  }): boolean {
+    const periods = this.loanDetails?.repaymentSchedule?.periods;
+    return bulkWaiveSelectionIncludesPartiallyPaidLpi(this.chargesData, selection, (charge) => {
+      const assignedInstallment = Number(charge?.installmentNumber);
+      if (assignedInstallment > 0) {
+        return assignedInstallment;
+      }
+      return installmentNumberForPenaltyCharge(charge, periods);
+    });
   }
 
   /**
@@ -461,9 +475,6 @@ export class ChargesTabComponent implements OnInit {
    * Opens the bulk waive charges dialog
    */
   openBulkWaiveDialog() {
-    if (this.hasPartiallyPaidLpi()) {
-      return;
-    }
     const dialogRef = this.dialog.open(BulkWaiveChargesDialogComponent, {
       width: '600px',
       data: {
@@ -473,6 +484,21 @@ export class ChargesTabComponent implements OnInit {
 
     dialogRef.afterClosed().subscribe((result: any) => {
       if (result && result.confirm) {
+        if (
+          this.bulkSelectionIncludesPartiallyPaidLpi({
+            waiveAll: result.waiveAll,
+            selectedEmiNumbers: result.selectedEmiNumbers,
+            startDate: result.startDate,
+            endDate: result.endDate
+          })
+        ) {
+          this.snackBar.open(PARTIAL_PAID_LPI_BULK_SELECTION_MESSAGE, 'Close', {
+            duration: 7000,
+            horizontalPosition: 'right',
+            verticalPosition: 'top'
+          });
+          return;
+        }
         if (result.waiveAll) {
           // Option 1: Waive All
           this.bulkWaiveAllOverdueCharges();
