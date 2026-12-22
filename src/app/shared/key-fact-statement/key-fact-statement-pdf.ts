@@ -328,9 +328,10 @@ function buildContext(kfs: any, options: KeyFactStatementPdfOptions): Record<str
   const schedule = kfs?.repaymentSchedule ?? [];
   const currencyCode = loan.currencyCode ?? loan.currency?.code ?? fallbackLoan.currency?.code ?? '';
   const totalInterest = sum(schedule, 'interestDue');
-  const totalLateFee = sum(schedule, 'lateFee') || sum(schedule, 'penaltyChargesDue');
+  const totalLateFee = sum(schedule, 'lateFee');
   const totalPrincipal = sum(schedule, 'principalDue') || toNumber(loan.approvedPrincipal ?? fallbackLoan.loanAmount);
-  const totalRepayable = sum(schedule, 'totalDue') || totalPrincipal + totalInterest;
+  // LMS-70 / LMS-178: Total Repayable is Principal + Total Interest, matching the KFS label.
+  const totalRepayable = totalPrincipal + totalInterest;
   const repaymentFrequency = frequencyLabel(loan);
   const loanActive = isLoanActive(loan, fallbackLoan);
 
