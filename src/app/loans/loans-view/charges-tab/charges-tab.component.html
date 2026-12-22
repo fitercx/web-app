@@ -9,15 +9,12 @@
     </div>
 
     <div fxLayout="row" fxLayoutAlign="end center" *ngIf="hasOverdueCharges()">
-      <button
-        mat-raised-button
-        color="primary"
-        (click)="openBulkWaiveDialog()"
-        matTooltip="{{ 'tooltips.Bulk Waive Overdue Charges' | translate }}"
-      >
-        <mat-icon>flag</mat-icon>
-        {{ 'labels.buttons.Bulk Waive Charges' | translate }}
-      </button>
+      <span [matTooltip]="'tooltips.Bulk Waive Overdue Charges' | translate">
+        <button mat-raised-button color="primary" (click)="openBulkWaiveDialog()">
+          <mat-icon>flag</mat-icon>
+          {{ 'labels.buttons.Bulk Waive Charges' | translate }}
+        </button>
+      </span>
     </div>
   </div>
 
@@ -183,16 +180,21 @@
             <i class="fa fa-trash"></i>
           </button>
         </span>
-        <button
-          class="account-action-button"
-          mat-raised-button
-          color="primary"
-          matTooltip="{{ 'tooltips.Waive Charge' | translate }}"
+        <span
           *ngIf="!charge.actionFlag"
-          (click)="routeEdit($event); waiveCharge(charge.id)"
+          [matTooltip]="isPartiallyPaidLpi(charge) ? partialPaidLpiWaiveTooltip : ('tooltips.Waive Charge' | translate)"
+          (click)="routeEdit($event)"
         >
-          <i class="fa fa-flag"></i>
-        </button>
+          <button
+            class="account-action-button"
+            mat-raised-button
+            color="primary"
+            [disabled]="isPartiallyPaidLpi(charge)"
+            (click)="waiveCharge(charge.id)"
+          >
+            <i class="fa fa-flag"></i>
+          </button>
+        </span>
         <span
           *ngIf="
             (status === 'Active' || status === 'Overpaid') &&

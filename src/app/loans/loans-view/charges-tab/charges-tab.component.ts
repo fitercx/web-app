@@ -22,6 +22,12 @@ import { InputBase } from 'app/shared/form-dialog/formfield/model/input-base';
 import { DatepickerBase } from 'app/shared/form-dialog/formfield/model/datepicker-base';
 import { Dates } from 'app/core/utils/dates';
 import { installmentNumberForPenaltyCharge } from 'app/loans/common/backdated-settlement.util';
+import {
+  bulkWaiveSelectionIncludesPartiallyPaidLpi,
+  isPartiallyPaidLpi as chargeIsPartiallyPaidLpi,
+  PARTIAL_PAID_LPI_BULK_SELECTION_MESSAGE,
+  PARTIAL_PAID_LPI_WAIVE_TOOLTIP
+} from 'app/loans/common/partial-paid-lpi-waive.util';
 import { isEarlySettlementChargeName } from 'app/loans/common/early-settlement-charge.util';
 import { SystemService } from 'app/system/system.service';
 import { GlobalConfiguration } from 'app/system/configurations/global-configurations-tab/configuration.model';
@@ -43,6 +49,7 @@ export class ChargesTabComponent implements OnInit {
   isReadOnlyView = false;
   /** Temporary UI gate. The backend LPI reversal workflow remains available for controlled testing. */
   readonly lpiReversalAvailable = false;
+  readonly partialPaidLpiWaiveTooltip = PARTIAL_PAID_LPI_WAIVE_TOOLTIP;
   /** Columns to be displayed in charges table. */
   displayedColumns: string[] = [];
   private readonly editableColumns: string[] = [
@@ -271,6 +278,27 @@ export class ChargesTabComponent implements OnInit {
     });
   }
 
+  isPartiallyPaidLpi(charge: any): boolean {
+    return chargeIsPartiallyPaidLpi(charge);
+  }
+
+  /** True when the chosen bulk selection includes a partially paid LPI. Unpaid LPI outside that selection stay waivable. */
+  bulkSelectionIncludesPartiallyPaidLpi(selection: {
+    waiveAll?: boolean;
+    selectedEmiNumbers?: number[] | null;
+    startDate?: Date | null;
+    endDate?: Date | null;
+  }): boolean {
+    const periods = this.loanDetails?.repaymentSchedule?.periods;
+    return bulkWaiveSelectionIncludesPartiallyPaidLpi(this.chargesData, selection, (charge) => {
+      const assignedInstallment = Number(charge?.installmentNumber);
+      if (assignedInstallment > 0) {
+        return assignedInstallment;
+      }
+      return installmentNumberForPenaltyCharge(charge, periods);
+    });
+  }
+
   /** Unpaid early-settlement fee on an open loan. A paid fee stays, because removing it would unwind a collection. */
   canRemoveEarlySettlementCharge(charge: any): boolean {
     const openLoan = this.status === 'Active' || this.status === 'Overpaid';
@@ -310,6 +338,10 @@ export class ChargesTabComponent implements OnInit {
    * @param {any} chargeId Charge Id
    */
   waiveCharge(chargeId: any) {
+    const charge = (this.chargesData || []).find((item: any) => item.id === chargeId);
+    if (this.isPartiallyPaidLpi(charge)) {
+      return;
+    }
     const waiveChargeDialogRef = this.dialog.open(ConfirmationDialogComponent, {
       data: {
         heading: this.translateService.instant('labels.heading.Waive Charge'),
@@ -487,6 +519,21 @@ export class ChargesTabComponent implements OnInit {
 
     dialogRef.afterClosed().subscribe((result: any) => {
       if (result && result.confirm) {
+        if (
+          this.bulkSelectionIncludesPartiallyPaidLpi({
+            waiveAll: result.waiveAll,
+            selectedEmiNumbers: result.selectedEmiNumbers,
+            startDate: result.startDate,
+            endDate: result.endDate
+          })
+        ) {
+          this.snackBar.open(PARTIAL_PAID_LPI_BULK_SELECTION_MESSAGE, 'Close', {
+            duration: 7000,
+            horizontalPosition: 'right',
+            verticalPosition: 'top'
+          });
+          return;
+        }
         if (result.waiveAll) {
           // Option 1: Waive All
           this.bulkWaiveAllOverdueCharges();

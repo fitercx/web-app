@@ -53,4 +53,48 @@ describe('ChargesTabComponent', () => {
     expect(component.lpiReversalAvailable).toBe(false);
     expect(component.dialog.open).not.toHaveBeenCalled();
   });
+
+  it('disables waive only for the partially paid overdue penalty', () => {
+    const partialLpi = {
+      penalty: true,
+      chargeTimeType: { id: 9, code: 'chargeTimeType.overdueInstallment' },
+      amountPaid: 10,
+      amountOutstanding: 40
+    };
+    const unpaidLpi = { ...partialLpi, amountPaid: 0 };
+
+    expect(component.isPartiallyPaidLpi(partialLpi)).toBe(true);
+    expect(component.isPartiallyPaidLpi(unpaidLpi)).toBe(false);
+  });
+
+  it('blocks a bulk selection only when it includes the partially paid LPI', () => {
+    component.chargesData = [
+      {
+        penalty: true,
+        chargeTimeType: { id: 9, code: 'chargeTimeType.overdueInstallment' },
+        amountPaid: 1.56,
+        amountOutstanding: 1.56,
+        dueDate: new Date(2026, 11, 1),
+        installmentNumber: 1
+      },
+      {
+        penalty: true,
+        chargeTimeType: { id: 9, code: 'chargeTimeType.overdueInstallment' },
+        amountPaid: 0,
+        amountOutstanding: 3.12,
+        dueDate: new Date(2026, 11, 2),
+        installmentNumber: 2
+      }
+    ];
+
+    expect(component.bulkSelectionIncludesPartiallyPaidLpi({ waiveAll: true })).toBe(true);
+    expect(component.bulkSelectionIncludesPartiallyPaidLpi({ selectedEmiNumbers: [2] })).toBe(false);
+    expect(component.bulkSelectionIncludesPartiallyPaidLpi({ selectedEmiNumbers: [1] })).toBe(true);
+    expect(
+      component.bulkSelectionIncludesPartiallyPaidLpi({
+        startDate: new Date(2026, 11, 2),
+        endDate: new Date(2026, 11, 2)
+      })
+    ).toBe(false);
+  });
 });
