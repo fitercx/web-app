@@ -30,7 +30,9 @@ import {
   applyPreDateLpiFloor,
   reconcileAsOfDateAmounts,
   reconcilePenaltyWithLedger,
-  applyEmiAmountCoverage
+  applyEmiAmountCoverage,
+  amountAttemptsEarlyFullSettlement,
+  isBeforeLastInstallmentDueDate
 } from './backdated-settlement.util';
 
 describe('backdated-settlement.util', () => {
@@ -801,7 +803,7 @@ describe('backdated-settlement.util', () => {
     expect(allocation.unallocated).toBe(0);
   });
 
-  it('computes unearned interest as ledger interest minus pro-rated as-of-date interest', () => {
+  it('computes unearned interest as ledger interest minus as-of-date interest', () => {
     expect(computeUnearnedInterest(2663.01, 2367.12)).toBe(295.89);
   });
 
@@ -1335,5 +1337,30 @@ describe('backdated-settlement.util', () => {
     expect(alreadyWaivedOverdueLpiNote('AED', [{ amountLabel: '33.58', dueLabel: '29 November 2026' }])).toBe(
       'Already waived LPI is not included in the amount due: AED 33.58 due 29 November 2026.'
     );
+  });
+
+  it('treats a payoff before the last unpaid due date as early settlement only when the amount closes the loan', () => {
+    const periods = [
+      {
+        period: 1,
+        dueDate: [
+          2027,
+          3,
+          21
+        ],
+        complete: false,
+        principalDue: 12000,
+        interestDue: 180,
+        principalOutstanding: 12000,
+        interestOutstanding: 180
+      }
+    ];
+    const toDate = (value: any) => new Date(value[0], value[1] - 1, value[2]);
+    expect(isBeforeLastInstallmentDueDate(periods as any, new Date(2026, 11, 22), toDate)).toBe(true);
+    expect(isBeforeLastInstallmentDueDate(periods as any, new Date(2027, 2, 21), toDate)).toBe(false);
+    expect(amountAttemptsEarlyFullSettlement(100, 12000, 12120)).toBe(false);
+    expect(amountAttemptsEarlyFullSettlement(4120.6, 12000, 12120)).toBe(false);
+    expect(amountAttemptsEarlyFullSettlement(12180, 12000, 12120)).toBe(true);
+    expect(amountAttemptsEarlyFullSettlement(12120, 12000, 12120)).toBe(true);
   });
 });
