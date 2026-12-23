@@ -33,14 +33,7 @@ import {
 import { BulkDisburseLoadingDialogComponent } from '../view-loc-details/active-loans-tab/bulk-disburse-loading-dialog/bulk-disburse-loading-dialog.component';
 import { TransferFromSavingsDialogComponent } from 'app/shared/transfer-from-savings-dialog/transfer-from-savings-dialog.component';
 import { loanDisplayStatus } from 'app/loans/common/loan-display-status.util';
-import {
-  LocProductType,
-  isPayable as isLocPayable,
-  isReceivableFamily,
-  FACTORING_DISPLAY_NAME,
-  isReceivableNonRecourse,
-  toLocProductType
-} from 'app/core/utils/loc-product-type';
+import { LocProductType, getLocTypeLabel, isReceivableFamily, toLocProductType } from 'app/core/utils/loc-product-type';
 
 /**
  * General Tab component.
@@ -832,11 +825,7 @@ export class GeneralTabComponent {
           blockedAmount,
           availableBalance,
           outstanding: consumedAmount,
-          type: isLocPayable(loc.productType)
-            ? 'Payable'
-            : isReceivableNonRecourse(loc.productType)
-              ? FACTORING_DISPLAY_NAME
-              : 'Receivable',
+          type: getLocTypeLabel(loc.productType),
           productType: toLocProductType(loc.productType) ?? LocProductType.RECEIVABLE,
           utilization,
           // status / activationStatus backward compatibility

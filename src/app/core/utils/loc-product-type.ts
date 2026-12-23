@@ -5,7 +5,8 @@
 export enum LocProductType {
   RECEIVABLE = 'RECEIVABLE',
   PAYABLE = 'PAYABLE',
-  RECEIVABLE_NON_RECOURSE = 'RECEIVABLE_NON_RECOURSE'
+  RECEIVABLE_NON_RECOURSE = 'RECEIVABLE_NON_RECOURSE',
+  RECEIVABLE_INVOICE_FINANCING = 'RECEIVABLE_INVOICE_FINANCING'
 }
 
 export type LocProductTypeInput = LocProductType | string | number | null | undefined;
@@ -13,7 +14,8 @@ export type LocProductTypeInput = LocProductType | string | number | null | unde
 const LOC_PRODUCT_TYPE_BY_ID: Record<number, LocProductType> = {
   1: LocProductType.RECEIVABLE,
   2: LocProductType.PAYABLE,
-  3: LocProductType.RECEIVABLE_NON_RECOURSE
+  3: LocProductType.RECEIVABLE_NON_RECOURSE,
+  4: LocProductType.RECEIVABLE_INVOICE_FINANCING
 };
 
 function assertNever(value: never): never {
@@ -44,12 +46,14 @@ export function getLocProductTypeId(input: LocProductTypeInput): number | null {
       return 2;
     case LocProductType.RECEIVABLE_NON_RECOURSE:
       return 3;
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
+      return 4;
     default:
       return assertNever(type);
   }
 }
 
-/** Buyer / invoice / advance semantics: receivable and receivable non-recourse. */
+/** Buyer / invoice / advance semantics: receivable, receivable non-recourse and invoice financing. */
 export function isReceivableFamily(input: LocProductTypeInput): boolean {
   const type = toLocProductType(input);
   if (type === null) {
@@ -58,6 +62,7 @@ export function isReceivableFamily(input: LocProductTypeInput): boolean {
   switch (type) {
     case LocProductType.RECEIVABLE:
     case LocProductType.RECEIVABLE_NON_RECOURSE:
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
       return true;
     case LocProductType.PAYABLE:
       return false;
@@ -66,7 +71,7 @@ export function isReceivableFamily(input: LocProductTypeInput): boolean {
   }
 }
 
-/** Receivable financing with short disbursal (interest deducted upfront). Excludes non-recourse. */
+/** Receivable financing with short disbursal (interest deducted upfront). Excludes non-recourse and invoice financing. */
 export function isShortDisbursedReceivable(input: LocProductTypeInput): boolean {
   const type = toLocProductType(input);
   if (type === null) {
@@ -77,6 +82,7 @@ export function isShortDisbursedReceivable(input: LocProductTypeInput): boolean 
       return true;
     case LocProductType.PAYABLE:
     case LocProductType.RECEIVABLE_NON_RECOURSE:
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
       return false;
     default:
       return assertNever(type);
@@ -85,6 +91,10 @@ export function isShortDisbursedReceivable(input: LocProductTypeInput): boolean 
 
 export function isReceivableNonRecourse(input: LocProductTypeInput): boolean {
   return toLocProductType(input) === LocProductType.RECEIVABLE_NON_RECOURSE;
+}
+
+export function isReceivableInvoiceFinancing(input: LocProductTypeInput): boolean {
+  return toLocProductType(input) === LocProductType.RECEIVABLE_INVOICE_FINANCING;
 }
 
 export function isPayable(input: LocProductTypeInput): boolean {
@@ -106,6 +116,7 @@ export function getDefaultInterestChargeTimeCode(input: LocProductTypeInput): 'U
       return 'UPFRONT';
     case LocProductType.PAYABLE:
     case LocProductType.RECEIVABLE_NON_RECOURSE:
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
       return 'POST_DISBURSEMENT';
     default:
       return assertNever(type);
@@ -124,20 +135,52 @@ export function getDefaultAdvancePercentage(input: LocProductTypeInput): string 
 /** User-facing name of the non-recourse product; the backend code stays RECEIVABLE_NON_RECOURSE. */
 export const FACTORING_DISPLAY_NAME = 'Factoring';
 
+/** User-facing name of the invoice financing product; the backend code is RECEIVABLE_INVOICE_FINANCING. */
+export const INVOICE_FINANCING_DISPLAY_NAME = 'Invoice Financing';
+
 /** Backend loan product label for non-recourse loans (CredX loan search SQL). */
 const NON_RECOURSE_LOAN_PRODUCT_LABEL = 'Invoice Discounting (Non-Recourse)';
 
 /** Label for a backend LOC product type option (`{ id, code, value }`). */
 export function getLocProductTypeOptionLabel(option: { id?: number | string; code?: string; value?: string }): string {
-  if (isReceivableNonRecourse(option.code) || isReceivableNonRecourse(option.id)) {
-    return FACTORING_DISPLAY_NAME;
+  const type = toLocProductType(option.code) ?? toLocProductType(option.id);
+  const backendLabel = option.value || option.code || '';
+  if (type === null) {
+    return backendLabel;
   }
-  return option.value || option.code || '';
+  switch (type) {
+    case LocProductType.RECEIVABLE:
+    case LocProductType.PAYABLE:
+      return backendLabel;
+    case LocProductType.RECEIVABLE_NON_RECOURSE:
+      return FACTORING_DISPLAY_NAME;
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
+      return INVOICE_FINANCING_DISPLAY_NAME;
+    default:
+      return assertNever(type);
+  }
 }
 
 /** Maps backend loan product labels to their display name. */
 export function getLoanProductDisplayLabel(label: string | null | undefined): string {
   return label === NON_RECOURSE_LOAN_PRODUCT_LABEL ? FACTORING_DISPLAY_NAME : label || '';
+}
+
+/** Short type label for LOC lists, e.g. "Receivable" or "Factoring". */
+export function getLocTypeLabel(input: LocProductTypeInput): string {
+  const type = toLocProductType(input) ?? LocProductType.RECEIVABLE;
+  switch (type) {
+    case LocProductType.RECEIVABLE:
+      return 'Receivable';
+    case LocProductType.PAYABLE:
+      return 'Payable';
+    case LocProductType.RECEIVABLE_NON_RECOURSE:
+      return FACTORING_DISPLAY_NAME;
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
+      return INVOICE_FINANCING_DISPLAY_NAME;
+    default:
+      return assertNever(type);
+  }
 }
 
 /** Badge text shown on LOC screens, e.g. "LOC FACTORING". */
@@ -150,6 +193,8 @@ export function getLocBadgeLabel(input: LocProductTypeInput): string {
       return 'LOC PAYABLE';
     case LocProductType.RECEIVABLE_NON_RECOURSE:
       return 'LOC FACTORING';
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
+      return 'LOC INVOICE FINANCING';
     default:
       return assertNever(type);
   }
@@ -165,6 +210,8 @@ export function getLocDisplayName(input: LocProductTypeInput): string {
       return 'LOC Payable';
     case LocProductType.RECEIVABLE_NON_RECOURSE:
       return 'LOC Factoring';
+    case LocProductType.RECEIVABLE_INVOICE_FINANCING:
+      return 'LOC Invoice Financing';
     default:
       return assertNever(type);
   }
