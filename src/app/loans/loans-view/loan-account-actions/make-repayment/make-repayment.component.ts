@@ -21,6 +21,8 @@ import {
   crossEmiOverdueTotal as sumCrossEmiOverdue,
   isCrossEmiPrincipalInterestFeesStrategy,
   applyPreDateLpiFloor,
+  amountAttemptsEarlyFullSettlement,
+  isBeforeLastInstallmentDueDate,
   buildDueInstallmentBuckets,
   buildBackdateLimitMessage,
   RepaymentPaymentAllocation,
@@ -30,7 +32,6 @@ import {
   computeSavingsBalanceAsOf,
   computeScheduleCloseCap,
   computeSettlementRequired,
-  computeUnearnedInterest,
   computeLpiOnlyPeriodOutstanding,
   OverduePenaltyCharge,
   reconcileAsOfDateAmounts,
@@ -107,8 +108,11 @@ export class MakeRepaymentComponent implements OnInit {
   /** How the entered amount will be applied — must match the principal/interest/fee/penalty fields. */
   settlementPreviewMessage: string | null = null;
   overpaymentWarning: string | null = null;
-  /** Outcome of this repayment transaction (Active / Closed / Overpaid) — not Early Closure / Foreclosure. */
+  /** Outcome of this repayment transaction (Active / Closed / Foreclosed / Overpaid). */
   repaymentOutcomeNotice: string | null = null;
+  /** Foreclosure quote for the selected date. Used when Make Repayment would fully settle before the last due date. */
+  foreclosureQuote: any = null;
+  earlyFullSettlementActive = false;
   /** Loan transaction-processing strategy. The entered-amount split follows this order. */
   transactionProcessingStrategyCode: string | null = null;
   private paymentAllocations: RepaymentPaymentAllocation[] | null = null;
@@ -169,7 +173,7 @@ export class MakeRepaymentComponent implements OnInit {
 
     this.repaymentLoanForm.get('transactionAmount')?.valueChanges.subscribe(() => {
       this.applyOverpaymentAmountRestriction();
-      this.updateSettlementPreview();
+      this.maybeApplyEarlyFullSettlement();
     });
 
     const initialDate = this.dateUtils.formatDate(this.settingsService.businessDate, this.settingsService.dateFormat);
@@ -223,6 +227,10 @@ export class MakeRepaymentComponent implements OnInit {
   /** Submits the repayment form */
   submit() {
     if (this.isFutureDateSelected || this.enteredAmountExceedsCap || this.crossEmiRepaymentBlocked) {
+      return;
+    }
+    if (this.earlyFullSettlementActive) {
+      this.submitEarlyFullSettlementAsForeclosure();
       return;
     }
     if (this.crossEmiAmountExceedsOverdue) {
@@ -283,11 +291,20 @@ export class MakeRepaymentComponent implements OnInit {
 
     forkJoin({
       penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(this.loanId, transactionDate),
-      repaymentTemplate: this.loanService.getLoanRepaymentTemplate(this.loanId, transactionDate)
+      repaymentTemplate: this.loanService.getLoanRepaymentTemplate(this.loanId, transactionDate),
+      foreclosureQuote: this.loanService
+        .getForeclosureData(this.loanId, {
+          command: 'foreclosure',
+          dateFormat: this.settingsService.dateFormat,
+          locale: this.settingsService.language.code,
+          transactionDate
+        })
+        .pipe(catchError(() => of(null)))
     })
       .pipe(
-        switchMap(({ penaltyTemplate, repaymentTemplate }: any) => {
+        switchMap(({ penaltyTemplate, repaymentTemplate, foreclosureQuote }: any) => {
           this.dataObject.penaltyTemplate = penaltyTemplate;
+          this.foreclosureQuote = foreclosureQuote;
           if (isFutureDate) {
             return this.loanService.getFutureLPICharges(this.loanId, transactionDate).pipe(
               switchMap((futureLPI: any) => of({ penaltyTemplate, repaymentTemplate, futureLPI })),
@@ -324,11 +341,7 @@ export class MakeRepaymentComponent implements OnInit {
         this.dataObject.penaltyTemplate.interestOutstanding = withPreDateLpi.interest;
         this.dataObject.penaltyTemplate.penaltyAmountDue = withPreDateLpi.penalty;
 
-        this.dateImpactMessages = this.buildDateImpactMessages(
-          withPreDateLpi.interest,
-          withPreDateLpi.penalty,
-          transactionDate
-        );
+        this.dateImpactMessages = this.buildDateImpactMessages(withPreDateLpi.penalty, transactionDate);
 
         const rawSuggested = this.isCrossEmiStrategy ? this.crossEmiOverdueTotal : this.dueAsOfDateTotal;
         const totalAmount = this.capRepaymentAmount(rawSuggested);
@@ -338,7 +351,7 @@ export class MakeRepaymentComponent implements OnInit {
           },
           { emitEvent: false }
         );
-        this.updateSettlementPreview(transactionDate);
+        this.maybeApplyEarlyFullSettlement(transactionDate);
       });
   }
 
@@ -365,23 +378,11 @@ export class MakeRepaymentComponent implements OnInit {
    * Builds clear, plain-language messages explaining how the selected transaction date changes the
    * interest and penalty/LPI amounts due, compared to what would be due if repaid on today's business date.
    */
-  private buildDateImpactMessages(
-    interestAmount: number,
-    totalPenaltyAmount: number,
-    transactionDate: string
-  ): string[] {
+  private buildDateImpactMessages(totalPenaltyAmount: number, transactionDate: string): string[] {
     const messages: string[] = [];
     const round = (value: number) => Math.round(value * 100) / 100;
     const currencyLabel = this.currency?.displaySymbol || this.currency?.code || '';
     const formattedDate = transactionDate;
-
-    const interestDelta = round(this.baselineInterestOutstanding - interestAmount);
-    if (this.unearnedInterest <= 0.01 && interestDelta > 0.01) {
-      messages.push(
-        `Interest due is reduced by ${currencyLabel} ${interestDelta.toFixed(2)} for repaying on ${formattedDate} ` +
-          `instead of today, since this is before the installment's due date (early repayment discount).`
-      );
-    }
 
     const penaltyDelta = round(this.baselinePenaltyAmountDue - totalPenaltyAmount);
     if (this.onInstallmentDueDate && totalPenaltyAmount <= 0.01) {
@@ -415,7 +416,7 @@ export class MakeRepaymentComponent implements OnInit {
         switchMap((loanDetails: any) => {
           this.applyLoanSummary(loanDetails);
           this.captureLinkedSavingsFromLoanDetails(loanDetails);
-          this.updateSettlementPreview();
+          this.maybeApplyEarlyFullSettlement();
           if (!this.linkedSavingsAccountId) {
             return of(null);
           }
@@ -468,7 +469,7 @@ export class MakeRepaymentComponent implements OnInit {
       return;
     }
     this.dataObject.penaltyTemplate.penaltyAmountDue = this.roundAmount(current + extra);
-    this.updateSettlementPreview();
+    this.maybeApplyEarlyFullSettlement();
   }
 
   /** After schedule loads, lower a template-prefilled amount so Make Repayment does not post an overpay. */
@@ -480,7 +481,7 @@ export class MakeRepaymentComponent implements OnInit {
     const capped = this.capRepaymentAmount(current);
     if (capped + 0.01 < current) {
       this.repaymentLoanForm.patchValue({ transactionAmount: capped }, { emitEvent: false });
-      this.updateSettlementPreview();
+      this.maybeApplyEarlyFullSettlement();
     }
   }
 
@@ -585,11 +586,6 @@ export class MakeRepaymentComponent implements OnInit {
     return Number(this.dataObject?.penaltyTemplate?.interestOutstanding || 0);
   }
 
-  /** Full-period interest on the ledger minus pro-rated interest due on the selected date. */
-  get unearnedInterest(): number {
-    return computeUnearnedInterest(Number(this.loanSummary?.interestOutstanding ?? 0), this.interestAsOfDate);
-  }
-
   get feeAsOfDate(): number {
     return Number(this.dataObject?.repaymentTemplate?.feeChargesPortion || 0);
   }
@@ -642,12 +638,23 @@ export class MakeRepaymentComponent implements OnInit {
    * interest/fees/tax/LPI as of the selected date (not a single EMI due). On a backdate, LPI after
    * that date is waived, so this is lower than today's ledger outstanding.
    */
-  get repaymentCapWithoutOverpay(): number {
+  get repaymentOnlyCap(): number {
     return computeAuthoritativeSettlementCap({
       outstandingAfterWaiver: this.outstandingAfterWaiver,
       fullLoanOutstanding: this.fullLoanOutstanding,
       scheduleCloseCap: this.scheduleFullRepaymentCap
     });
+  }
+
+  get foreclosureSettlementAmount(): number {
+    return this.roundAmount(Number(this.foreclosureQuote?.amount || 0));
+  }
+
+  get repaymentCapWithoutOverpay(): number {
+    if (this.earlyFullSettlementActive && this.foreclosureSettlementAmount > 0.01) {
+      return this.foreclosureSettlementAmount;
+    }
+    return this.repaymentOnlyCap;
   }
 
   get projectedOverpaymentAmount(): number {
@@ -736,6 +743,15 @@ export class MakeRepaymentComponent implements OnInit {
   }
 
   get allocationDisplayLines(): Array<{ label: string; amount: number; translate: boolean }> {
+    if (this.earlyFullSettlementActive && this.foreclosureQuote) {
+      return [
+        { label: 'Principal', amount: Number(this.foreclosureQuote.principalPortion || 0), translate: false },
+        { label: 'Interest', amount: Number(this.foreclosureQuote.interestPortion || 0), translate: false },
+        { label: 'LPI', amount: Number(this.foreclosureQuote.penaltyChargesPortion || 0), translate: false },
+        { label: 'Fees', amount: Number(this.foreclosureQuote.feeChargesPortion || 0), translate: true },
+        { label: 'Taxes', amount: Number(this.foreclosureQuote.taxChargesPortion || 0), translate: true }
+      ].filter((line) => line.amount > 0.01);
+    }
     const allocation = this.currentSettlementAllocation;
     const labels: Record<string, { label: string; translate: boolean }> = {
       principal: { label: 'Principal', translate: false },
@@ -816,6 +832,15 @@ export class MakeRepaymentComponent implements OnInit {
           : `no outstanding balance remains to allocate (as at ${dateLabel}).`)
     ];
 
+    if (this.earlyFullSettlementActive && this.foreclosureSettlementAmount > 0.01) {
+      this.settlementPreviewMessage =
+        `This Make Repayment fully settles the loan before the last installment due date, so it is posted as foreclosure. ` +
+        `Interest is prorated to ${dateLabel} and the early-settlement fee is included. ` +
+        `The amount deducted is ${this.currencyLabel} ${this.foreclosureSettlementAmount.toFixed(2)}.`;
+      this.repaymentOutcomeNotice = `After this settlement the loan status will become Foreclosed.`;
+      return;
+    }
+
     const repaymentCap = this.repaymentCapWithoutOverpay;
     const projectedOverpay = this.projectedOverpaymentAmount;
     const excess = Math.max(projectedOverpay, allocation.unallocated);
@@ -856,6 +881,49 @@ export class MakeRepaymentComponent implements OnInit {
     }
 
     this.settlementPreviewMessage = lines.join(' ');
+  }
+
+  private maybeApplyEarlyFullSettlement(transactionDate?: string): void {
+    const amount = Number(this.repaymentLoanForm?.get('transactionAmount')?.value || 0);
+    const foreclosureAmount = this.foreclosureSettlementAmount;
+    const closesByRepayment = this.repaymentOnlyCap > 0.01 && this.roundAmount(amount) + 0.01 >= this.repaymentOnlyCap;
+    const beforeLastDue = isBeforeLastInstallmentDueDate(
+      this.repaymentSchedulePeriods,
+      this.toComparableDate(this.repaymentLoanForm?.value?.transactionDate),
+      (value) => this.toComparableDate(value)
+    );
+    this.earlyFullSettlementActive =
+      beforeLastDue &&
+      foreclosureAmount > 0.01 &&
+      (closesByRepayment ||
+        amountAttemptsEarlyFullSettlement(amount, this.remainingPrincipalAsOfDate, foreclosureAmount));
+    if (this.earlyFullSettlementActive && Math.abs(this.roundAmount(amount) - foreclosureAmount) > 0.01) {
+      this.repaymentLoanForm.patchValue({ transactionAmount: foreclosureAmount }, { emitEvent: false });
+    }
+    this.applyOverpaymentAmountRestriction();
+    this.updateSettlementPreview(transactionDate);
+  }
+
+  private submitEarlyFullSettlementAsForeclosure(): void {
+    const locale = this.settingsService.language.code;
+    const dateFormat = this.settingsService.dateFormat;
+    const prevTransactionDate: Date = this.repaymentLoanForm.value.transactionDate;
+    const transactionDate =
+      prevTransactionDate instanceof Date
+        ? this.dateUtils.formatDate(prevTransactionDate, dateFormat)
+        : this.repaymentLoanForm.value.transactionDate;
+    this.loanService
+      .loanForclosureData(this.loanId, {
+        transactionDate,
+        note: this.repaymentLoanForm.value.note || '',
+        isForcedClosure: false,
+        isRestructured: false,
+        dateFormat,
+        locale
+      })
+      .subscribe(() => {
+        this.router.navigate(['../../transactions'], { relativeTo: this.route });
+      });
   }
 
   private roundAmount(value: number): number {

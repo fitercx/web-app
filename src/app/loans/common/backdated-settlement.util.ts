@@ -483,8 +483,8 @@ export function alreadyWaivedOverdueLpiNote(
 }
 
 /**
- * Interest on the loan ledger (full EMI period) minus pro-rated interest due as of the selected date.
- * Positive when paying before the installment due date — shown as unearned / waived interest.
+ * Interest on the loan ledger minus interest due as of the selected date.
+ * Positive on foreclosure when unused-period interest is not charged. Regular repayment keeps contractual interest.
  */
 export function computeUnearnedInterest(interestInSummary: number, interestAsOfDate: number): number {
   return Math.max(roundAmount(Number(interestInSummary || 0) - Number(interestAsOfDate || 0)), 0);
@@ -589,8 +589,8 @@ export interface ReconciledAsOfDateAmounts extends SettlementComponents {
  * stay aligned with loan summary outstanding.
  *
  * Interest on any date (including today) comes from /template/penalties (`interestOutstanding`), which
- * is pro-rated to the selected date. The repayment template `interestPortion` is remaining contractual
- * interest and must not be used for the Interest line.
+ * is contractual installment interest for regular repayment. Foreclosure uses the foreclosure template,
+ * which prorates unused-period interest.
  */
 export function reconcileAsOfDateAmounts(params: {
   penaltyTemplate: any;
@@ -744,7 +744,7 @@ export function isSameCalendarDate(a: any, b: any, toComparableDate: (value: any
 /**
  * Amount required to settle the loan as of the selected date under mifos-standard /
  * pro-rata-mifos-standard: remaining principal (all EMIs) + interest due as of that date
- * (current EMI / pro-rated) + fees + tax + LPI still due. Future EMI interest is not collected.
+ * (current EMI contractual interest) + fees + tax + LPI still due. Future EMI interest is not collected.
  */
 export function computeSettlementRequired(components: SettlementComponents): number {
   return roundAmount(
@@ -1382,4 +1382,56 @@ export function applyEmiAmountCoverage<T extends { amount: number }>(
     }
     return { ...emi, coverage: 'uncovered' as const };
   });
+}
+
+const EARLY_SETTLEMENT_TOLERANCE = 0.05;
+
+/** Last unpaid real installment due date on the schedule. */
+export function lastUnpaidInstallmentDueDate(
+  periods: SchedulePeriod[] | undefined,
+  toComparableDate: (value: any) => Date | null
+): Date | null {
+  if (!Array.isArray(periods) || !periods.length) {
+    return null;
+  }
+  let lastDue: Date | null = null;
+  for (const period of periods) {
+    if (!isRealScheduleInstallment(period) || period.complete || periodOutstandingOnSchedule(period) <= 0.01) {
+      continue;
+    }
+    const due = toComparableDate(period.dueDate);
+    if (due && (!lastDue || due.getTime() > lastDue.getTime())) {
+      lastDue = due;
+    }
+  }
+  return lastDue;
+}
+
+/** LMS-136: payoff before the last unpaid installment due date is early settlement. */
+export function isBeforeLastInstallmentDueDate(
+  periods: SchedulePeriod[] | undefined,
+  transactionDate: Date | null,
+  toComparableDate: (value: any) => Date | null
+): boolean {
+  const lastDue = lastUnpaidInstallmentDueDate(periods, toComparableDate);
+  return !!(transactionDate && lastDue && transactionDate.getTime() < lastDue.getTime());
+}
+
+/**
+ * True when the entered amount would close the loan: it covers remaining principal or the foreclosure quote.
+ * A current EMI on a multi-installment loan stays below remaining principal.
+ */
+export function amountAttemptsEarlyFullSettlement(
+  amount: number,
+  remainingPrincipal: number,
+  foreclosureAmount: number
+): boolean {
+  const paid = roundAmount(amount);
+  if (paid <= 0) {
+    return false;
+  }
+  if (foreclosureAmount > 0.01 && paid + EARLY_SETTLEMENT_TOLERANCE >= foreclosureAmount) {
+    return true;
+  }
+  return remainingPrincipal > 0.01 && paid + EARLY_SETTLEMENT_TOLERANCE >= remainingPrincipal;
 }

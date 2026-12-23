@@ -15,6 +15,8 @@ import {
   crossEmiOverdueTotal as sumCrossEmiOverdue,
   isCrossEmiPrincipalInterestFeesStrategy,
   applyPreDateLpiFloor,
+  amountAttemptsEarlyFullSettlement,
+  isBeforeLastInstallmentDueDate,
   buildDueInstallmentBuckets,
   buildBackdateLimitMessage,
   RepaymentPaymentAllocation,
@@ -81,6 +83,8 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   principalOutstanding = 0;
   remainingPrincipalOutstanding = 0;
   interestOutstanding = 0;
+  foreclosureQuote: any = null;
+  earlyFullSettlementActive = false;
   feeOutstanding = 0;
   penaltyOutstanding = 0;
   taxOutstanding = 0;
@@ -190,6 +194,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   private onTransactionAmountEdited(): void {
     this.transactionAmountEditedByUser = true;
     this.submitErrorMessage = null;
+    this.maybeApplyEarlyFullSettlement();
     this.validateTransactionAmount();
   }
 
@@ -221,12 +226,21 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
 
     this.initialTemplateLoad = forkJoin({
       repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate),
-      penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate)
+      penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
+      foreclosureQuote: this.loanService
+        .getForeclosureData(loanId, {
+          command: 'foreclosure',
+          dateFormat: this.settingsService.dateFormat,
+          locale: this.settingsService.language.code,
+          transactionDate
+        })
+        .pipe(catchError(() => of(null)))
     }).subscribe({
       next: (templates: any) => {
         this.currency = templates.repaymentTemplate?.currency;
         this.currencySymbol = this.currency?.displaySymbol || this.currency?.code || '';
         this.repaymentTemplateData = templates.repaymentTemplate;
+        this.foreclosureQuote = templates.foreclosureQuote;
         // Remaining-principal baseline for full settlement (all EMIs), not current-installment only.
         this.baselinePrincipalOutstanding = Number(templates.penaltyTemplate?.principalOutstanding || 0);
         this.baselineRemainingPrincipalOutstanding = Number(
@@ -241,6 +255,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
         this.applyEarliestAllowedDate(templates.penaltyTemplate?.earliestAllowedTransactionDate);
         this.dueEmis = this.getDueEmisForDate(this.transferForm.value.transactionDate);
         this.patchDefaultTransactionAmount();
+        this.maybeApplyEarlyFullSettlement();
         this.isTemplateLoading = false;
         this.validateTransactionAmount(true);
       },
@@ -262,6 +277,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
           this.applyLoanSummary(loanDetails);
           this.loanCharges = Array.isArray(loanDetails?.charges) ? loanDetails.charges : [];
           this.data.loan.repaymentSchedule = loanDetails?.repaymentSchedule || this.data.loan.repaymentSchedule;
+          this.maybeApplyEarlyFullSettlement();
           this.loadTransferTemplate();
         }
       });
@@ -319,10 +335,19 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
     this.isTemplateLoading = true;
     return forkJoin({
       penaltyTemplate: this.loanService.getLoanPenaltiesTemplate(loanId, transactionDate),
-      repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate)
+      repaymentTemplate: this.loanService.getLoanRepaymentTemplate(loanId, transactionDate),
+      foreclosureQuote: this.loanService
+        .getForeclosureData(loanId, {
+          command: 'foreclosure',
+          dateFormat: this.settingsService.dateFormat,
+          locale: this.settingsService.language.code,
+          transactionDate
+        })
+        .pipe(catchError(() => of(null)))
     }).pipe(
-      switchMap(({ penaltyTemplate, repaymentTemplate }: any) => {
+      switchMap(({ penaltyTemplate, repaymentTemplate, foreclosureQuote }: any) => {
         this.repaymentTemplateData = repaymentTemplate;
+        this.foreclosureQuote = foreclosureQuote;
         if (isFutureDate) {
           return this.loanService
             .getFutureLPICharges(loanId, transactionDate)
@@ -341,6 +366,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
         this.dueEmis = this.getDueEmisForDate(transactionDateValue);
         this.refreshSavingsBalanceAsOfDate(transactionDateValue);
         this.patchDefaultTransactionAmount();
+        this.maybeApplyEarlyFullSettlement();
         this.isTemplateLoading = false;
         this.validateTransactionAmount(true);
       }),
@@ -706,6 +732,9 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   }
 
   get dueAsOfDateTotal(): number {
+    if (this.earlyFullSettlementActive && this.foreclosureSettlementAmount > 0.01) {
+      return this.foreclosureSettlementAmount;
+    }
     return this.roundAmount(
       this.principalOutstanding +
         this.interestOutstanding +
@@ -725,7 +754,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
     return this.roundAmount(this.fullLoanOutstanding - this.dueAsOfDateTotal);
   }
 
-  /** Full-period interest on the ledger minus pro-rated interest due on the selected date. */
+  /** Ledger interest minus interest due on the selected repayment date. Regular repayment keeps contractual interest. */
   get unearnedInterest(): number {
     return computeUnearnedInterest(
       Number(this.loanSummary?.interestOutstanding ?? this.data.loan?.summary?.interestOutstanding ?? 0),
@@ -772,13 +801,24 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Maximum repayment that will not move the loan to Overpaid (full loan as of the selected date). */
-  get repaymentCapWithoutOverpay(): number {
+  get foreclosureSettlementAmount(): number {
+    return this.roundAmount(Number(this.foreclosureQuote?.amount || 0));
+  }
+
+  get repaymentOnlyCap(): number {
     return computeAuthoritativeSettlementCap({
       outstandingAfterWaiver: this.outstandingAfterWaiver,
       fullLoanOutstanding: this.fullLoanOutstanding,
       scheduleCloseCap: computeScheduleCloseCap(this.data.loan?.repaymentSchedule?.periods)
     });
+  }
+
+  /** Maximum repayment that will not move the loan to Overpaid (full loan as of the selected date). */
+  get repaymentCapWithoutOverpay(): number {
+    if (this.earlyFullSettlementActive && this.foreclosureSettlementAmount > 0.01) {
+      return this.foreclosureSettlementAmount;
+    }
+    return this.repaymentOnlyCap;
   }
 
   /** UI-only cap for the entered amount — outstanding close cap (overpayment is not allowed here). */
@@ -791,6 +831,15 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   }
 
   get settlementLines(): SettlementSummaryLine[] {
+    if (this.earlyFullSettlementActive && this.foreclosureQuote) {
+      return [
+        { label: 'Principal', amount: Number(this.foreclosureQuote.principalPortion || 0) },
+        { label: 'Interest', amount: Number(this.foreclosureQuote.interestPortion || 0) },
+        { label: 'LPI', amount: Number(this.foreclosureQuote.penaltyChargesPortion || 0) },
+        { label: 'Fees', amount: Number(this.foreclosureQuote.feeChargesPortion || 0) },
+        { label: 'Tax', amount: Number(this.foreclosureQuote.taxChargesPortion || 0) }
+      ].filter((line) => line.amount > 0.01);
+    }
     return [
       { label: 'Principal', amount: this.principalOutstanding },
       { label: 'Interest', amount: this.interestOutstanding },
@@ -853,7 +902,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
    * loan strategy does not clear those due components (cross-EMI pays remaining principal first).
    */
   get isEnteredAmountPreview(): boolean {
-    if (this.isAmountEmpty) {
+    if (this.isAmountEmpty || this.earlyFullSettlementActive) {
       return false;
     }
     if (Math.abs(this.enteredTransactionAmount - this.dueAsOfDateTotal) > 0.01) {
@@ -1262,6 +1311,40 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
       locale: this.settingsService.language.code
     };
 
+    if (this.earlyFullSettlementActive) {
+      this.loanService
+        .loanForclosureData(this.data.loan.id, {
+          transactionDate: payload.transferDate,
+          note: payload.transferDescription,
+          isForcedClosure: false,
+          isRestructured: false,
+          dateFormat,
+          locale: this.settingsService.language.code
+        })
+        .pipe(
+          finalize(() => {
+            this.isLoading = false;
+          })
+        )
+        .subscribe({
+          next: () => {
+            this.dialogRef.close({ submitted: true });
+          },
+          error: (err: any) => {
+            this.submitErrorMessage =
+              err?.error?.errors?.[0]?.defaultUserMessage ||
+              err?.error?.defaultUserMessage ||
+              err?.message ||
+              'Foreclosure failed. Please try again.';
+            this.alertService.alert({
+              type: 'Transfer failed',
+              message: this.submitErrorMessage
+            });
+          }
+        });
+      return;
+    }
+
     this.accountTransfersService
       .createAccountTransfer(payload)
       .pipe(
@@ -1348,6 +1431,25 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
+  }
+
+  private maybeApplyEarlyFullSettlement(): void {
+    const amount = this.enteredTransactionAmount;
+    const foreclosureAmount = this.foreclosureSettlementAmount;
+    const closesByRepayment = this.repaymentOnlyCap > 0.01 && this.roundAmount(amount) + 0.01 >= this.repaymentOnlyCap;
+    const beforeLastDue = isBeforeLastInstallmentDueDate(
+      this.data.loan?.repaymentSchedule?.periods,
+      this.toComparableDate(this.transferForm?.value?.transactionDate),
+      (value) => this.toComparableDate(value)
+    );
+    this.earlyFullSettlementActive =
+      beforeLastDue &&
+      foreclosureAmount > 0.01 &&
+      (closesByRepayment ||
+        amountAttemptsEarlyFullSettlement(amount, this.remainingPrincipalOutstanding, foreclosureAmount));
+    if (this.earlyFullSettlementActive && Math.abs(this.roundAmount(amount) - foreclosureAmount) > 0.01) {
+      this.transferForm.patchValue({ transactionAmount: foreclosureAmount }, { emitEvent: false });
+    }
   }
 
   private roundAmount(value: number): number {

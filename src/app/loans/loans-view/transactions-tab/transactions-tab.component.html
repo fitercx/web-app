@@ -169,7 +169,7 @@
             else noLoanBalance
           "
         >
-          {{ transaction.outstandingLoanBalance | formatNumber }}
+          {{ displayLoanBalance(transaction) | formatNumber }}
         </ng-container>
         <ng-template #noLoanBalance>
           <span class="muted-amount">-</span>
