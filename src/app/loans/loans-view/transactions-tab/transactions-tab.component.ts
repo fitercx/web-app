@@ -20,10 +20,12 @@ import {
   TransactionExportColumn,
   transactionExportFileName
 } from 'app/core/utils/transactions-export';
+import { isShortDisbursedReceivable } from 'app/core/utils/loc-product-type';
 import {
   displayPenaltyPortion as mapPenaltyPortion,
   displayTaxPortion as mapTaxPortion
 } from './loan-transaction-display.util';
+import { receivablePrincipalLoanBalances } from './receivable-principal-balance.util';
 
 @Component({
   selector: 'mifosx-transactions-tab',
@@ -42,6 +44,8 @@ export class TransactionsTabComponent implements OnInit {
   loanDetailsData: any;
   /** Foreclosure unearned interest details for banner */
   foreclosureUnearnedInterestDetails: ForeclosureUnearnedInterestDetails | null = null;
+  /** Receivable LOC Loan Balance is remaining principal, keyed by transaction id. */
+  private receivablePrincipalBalances = new Map<number, number>();
   /** Currency code for banner formatting */
   currencyCode: string;
   /** Stores the status of the loan account */
@@ -111,6 +115,7 @@ export class TransactionsTabComponent implements OnInit {
       this.currencyCode = data.loanDetailsData.currency?.code;
       this.foreclosureUnearnedInterestDetails = getForeclosureUnearnedInterestDetails(data.loanDetailsData);
       this.reversedTransactionsLoaded = false;
+      this.refreshReceivablePrincipalBalances();
       this.applyTransactionFilters();
     });
   }
@@ -158,6 +163,7 @@ export class TransactionsTabComponent implements OnInit {
       this.loansService.getLoanTransactions(String(this.loanId), true).subscribe((response: any) => {
         this.transactionsData = response.transactions || [];
         this.reversedTransactionsLoaded = true;
+        this.refreshReceivablePrincipalBalances();
         this.applyTransactionFilters();
       });
       return;
@@ -216,7 +222,7 @@ export class TransactionsTabComponent implements OnInit {
       { header: label('labels.inputs.Fees'), value: (t) => t.feeChargesPortion },
       { header: label('labels.inputs.Overdue Interest'), value: (t) => this.displayPenaltyPortion(t) },
       { header: label('labels.inputs.Taxes'), value: (t) => this.displayTaxPortion(t) },
-      { header: label('labels.inputs.Loan Balance'), value: (t) => t.outstandingLoanBalance },
+      { header: label('labels.inputs.Loan Balance'), value: (t) => this.displayLoanBalance(t) },
       {
         header: label('labels.inputs.Reversed'),
         value: (t) => label(this.isTransactionReversed(t) ? 'labels.buttons.Yes' : 'labels.buttons.No')
@@ -306,6 +312,32 @@ export class TransactionsTabComponent implements OnInit {
 
   displayTaxPortion(transaction: LoanTransaction): number {
     return mapTaxPortion(transaction);
+  }
+
+  displayLoanBalance(transaction: LoanTransaction): number {
+    if (
+      transaction?.outstandingLoanBalance === null ||
+      transaction?.outstandingLoanBalance === undefined ||
+      this.isTransactionReversed(transaction)
+    ) {
+      return transaction?.outstandingLoanBalance;
+    }
+    if (this.receivablePrincipalBalances.has(transaction.id)) {
+      return this.receivablePrincipalBalances.get(transaction.id);
+    }
+    return transaction.outstandingLoanBalance;
+  }
+
+  private refreshReceivablePrincipalBalances(): void {
+    const locType = this.loanDetailsData?.locType || this.loanDetailsData?.additionalProperties?.locProductType;
+    if (!isShortDisbursedReceivable(locType)) {
+      this.receivablePrincipalBalances = new Map();
+      return;
+    }
+    this.receivablePrincipalBalances = receivablePrincipalLoanBalances(
+      this.transactionsData,
+      Number(this.loanDetailsData?.principal || 0)
+    );
   }
 
   private isPaidLpiRefund(transaction: LoanTransaction): boolean {
