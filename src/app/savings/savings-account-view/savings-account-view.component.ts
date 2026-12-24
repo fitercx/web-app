@@ -1,4 +1,6 @@
 /** Angular Imports */
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
+import { CollectionAccount } from 'app/shared/shared-collection/shared-collection.util';
 import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
@@ -28,6 +30,8 @@ import { environment } from 'environments/environment';
   styleUrls: ['./savings-account-view.component.scss']
 })
 export class SavingsAccountViewComponent implements OnInit {
+  /** Set when several drawdowns use this account. */
+  sharedAccount: CollectionAccount | null = null;
   /** Savings Account Data */
   savingsAccountData: any;
   /** Savings Data Tables */
@@ -52,7 +56,8 @@ export class SavingsAccountViewComponent implements OnInit {
     private router: Router,
     private savingsService: SavingsService,
     private translateService: TranslateService,
-    public dialog: MatDialog
+    public dialog: MatDialog,
+    private sharedCollectionService: SharedCollectionService
   ) {
     this.route.data.subscribe((data: { savingsAccountData: any; savingsDatatables: any }) => {
       this.savingsAccountData = data.savingsAccountData;
@@ -70,6 +75,10 @@ export class SavingsAccountViewComponent implements OnInit {
 
   ngOnInit() {
     this.setConditionalButtons();
+    this.sharedCollectionService.getBySavingsAccount(this.savingsAccountData.id).subscribe({
+      next: (result) => (this.sharedAccount = result.shared ? result.account : null),
+      error: () => (this.sharedAccount = null)
+    });
   }
 
   /**

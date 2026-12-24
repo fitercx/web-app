@@ -1,0 +1,23 @@
+.allocation-table {
+  width: 100%;
+  margin-top: 16px;
+
+  th,
+  td {
+    padding: 4px 8px;
+    text-align: left;
+  }
+
+  .amount {
+    text-align: right;
+  }
+}
+
+.totals {
+  margin-top: 12px;
+  font-weight: 500;
+
+  &.over {
+    color: #c62828;
+  }
+}

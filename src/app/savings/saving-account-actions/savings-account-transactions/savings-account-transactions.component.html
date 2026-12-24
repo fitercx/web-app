@@ -44,6 +44,20 @@
           </mat-select>
         </mat-form-field>
 
+        <mat-form-field *ngIf="sharedAccount">
+          <mat-label>Drawdown</mat-label>
+          <mat-select formControlName="associatedLoanId">
+            <mat-option value=""
+              >None, use unallocated money ({{ sharedAccount.unallocated | currency: currency?.code }})</mat-option
+            >
+            <mat-option *ngFor="let loan of sharedAccount.loans" [value]="loan.loanId">
+              {{ loan.loanAccountNo }} {{ loan.invoiceNo ? '- ' + loan.invoiceNo : '' }} (reserved
+              {{ loan.reserved | currency: currency?.code }})
+            </mat-option>
+          </mat-select>
+          <mat-hint>Several drawdowns share this account. Choose the one this money is for.</mat-hint>
+        </mat-form-field>
+
         <div fxFlexFill>
           <span fxFlex="75%" class="expandcollapsebutton m-l-10 m-t-40" (click)="addPaymentDetails()">
             <mat-slide-toggle>

@@ -2,6 +2,7 @@
 import { Component, OnInit, Input, Output, EventEmitter, OnDestroy } from '@angular/core';
 import { UntypedFormGroup, UntypedFormBuilder, Validators, UntypedFormControl } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
 import { SettingsService } from 'app/settings/settings.service';
 import { TranslateService } from '@ngx-translate/core';
 
@@ -45,6 +46,8 @@ export class LoansAccountDetailsStepComponent implements OnInit, OnDestroy {
   fundOptions: any;
   /** Account Linking Options */
   accountLinkingOptions: any;
+  /** The facility uses shared accounts, so the savings account is chosen when the drawdown is saved. */
+  usesSharedCollection = false;
   /** Line of Credit Options */
   lineOfCreditOptions: any;
   /** Is LOC Enabled */
@@ -80,7 +83,8 @@ export class LoansAccountDetailsStepComponent implements OnInit, OnDestroy {
     private route: ActivatedRoute,
     private translateService: TranslateService,
     private settingsService: SettingsService,
-    private commons: Commons
+    private commons: Commons,
+    private sharedCollectionService: SharedCollectionService
   ) {
     this.loanId = this.route.snapshot.params['loanId'];
     this.lineOfCreditId = this.route.snapshot.queryParams['lineOfCreditId'];
@@ -325,6 +329,7 @@ export class LoansAccountDetailsStepComponent implements OnInit, OnDestroy {
 
     // Watch for Line of Credit selection changes to default loan officer
     this.loansAccountDetailsForm.get('lineOfCreditId')?.valueChanges.subscribe((locId: number | null) => {
+      this.checkSharedCollection(locId);
       const loanOfficerControl = this.loansAccountDetailsForm.get('loanOfficerId');
       if (!loanOfficerControl) return;
 
@@ -406,5 +411,20 @@ export class LoansAccountDetailsStepComponent implements OnInit, OnDestroy {
     }
 
     return null;
+  }
+
+  private checkSharedCollection(locId: number | null): void {
+    this.usesSharedCollection = false;
+    const clientId = this.loansAccountTemplate?.clientId;
+    // An existing drawdown keeps the account it already has.
+    if (!locId || !clientId || this.loanId) {
+      return;
+    }
+    this.sharedCollectionService.getSummary(clientId, locId).subscribe((summary) => {
+      this.usesSharedCollection = summary.sharedCollectionEnabled;
+      if (this.usesSharedCollection) {
+        this.loansAccountDetailsForm.get('linkAccountId')?.setValue('');
+      }
+    });
   }
 }
