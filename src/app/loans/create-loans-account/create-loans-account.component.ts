@@ -342,6 +342,10 @@ export class CreateLoansAccountComponent {
       });
   }
 
+  get usesSharedCollection(): boolean {
+    return !!this.loansAccountDetailsStep?.usesSharedCollection;
+  }
+
   /** A drawdown on a facility with shared accounts always links to the shared account of its buyer or facility. */
   private withSharedAccount(payload: any) {
     const locId = payload.lineOfCreditId;
