@@ -1,0 +1,67 @@
+<mat-card class="collection-card" *ngIf="supported && summary">
+  <div class="collection-header">
+    <h3>Shared collection accounts</h3>
+    <button
+      mat-stroked-button
+      type="button"
+      (click)="toggleEnabled()"
+      [disabled]="isBusy"
+      *mifosxHasPermission="'SETSHAREDCOLLECTION_LINE_OF_CREDIT'"
+    >
+      {{ summary.sharedCollectionEnabled ? 'Turn off for new drawdowns' : 'Turn on for new drawdowns' }}
+    </button>
+  </div>
+
+  <p class="hint" *ngIf="!summary.accounts.length">
+    {{
+      summary.sharedCollectionEnabled
+        ? 'The shared account opens with the first drawdown.'
+        : 'Each drawdown on this facility has its own savings account.'
+    }}
+  </p>
+
+  <div class="collection-account" *ngFor="let account of summary.accounts">
+    <div class="collection-row">
+      <div>
+        <strong>{{ account.approvedBuyerName || 'All suppliers' }}</strong>
+        <div class="hint">{{ account.savingsAccountNo }}</div>
+      </div>
+      <div class="amount">
+        <span class="hint">Balance</span>
+        {{ account.balance | currency: currencyCode }}
+      </div>
+      <div class="amount">
+        <span class="hint">Reserved</span>
+        {{ account.reserved | currency: currencyCode }}
+      </div>
+      <div class="amount" [class.attention]="account.unallocated > 0">
+        <span class="hint">Unallocated</span>
+        {{ account.unallocated | currency: currencyCode }}
+      </div>
+      <button
+        mat-raised-button
+        color="primary"
+        type="button"
+        (click)="allocate(account)"
+        [disabled]="isBusy || !canAllocate(account)"
+        *mifosxHasPermission="'ALLOCATECOLLECTION_LINE_OF_CREDIT'"
+      >
+        Allocate
+      </button>
+    </div>
+
+    <div class="held-loan" *ngFor="let loan of heldLoans(account)">
+      <span>Held for {{ loan.invoiceNo || loan.loanAccountNo }} (loan {{ loan.loanAccountNo }})</span>
+      <span class="amount">{{ loan.reserved | currency: currencyCode }}</span>
+      <button
+        mat-button
+        type="button"
+        (click)="release(account, loan)"
+        [disabled]="isBusy"
+        *mifosxHasPermission="'RELEASECOLLECTION_LINE_OF_CREDIT'"
+      >
+        Release
+      </button>
+    </div>
+  </div>
+</mat-card>

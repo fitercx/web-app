@@ -1,0 +1,65 @@
+<h2 mat-dialog-title>Allocate money</h2>
+
+<mat-dialog-content [formGroup]="form">
+  <p>
+    {{ data.account.approvedBuyerName || 'All suppliers' }} has
+    <strong>{{ data.account.unallocated | currency: data.currencyCode }}</strong> unallocated. The split below pays the
+    oldest due invoice first. Change it if the payment was for something else.
+  </p>
+
+  <mat-form-field appearance="fill">
+    <mat-label>Value date</mat-label>
+    <input matInput [matDatepicker]="picker" [max]="maxDate" formControlName="valueDate" />
+    <mat-datepicker-toggle matSuffix [for]="picker"></mat-datepicker-toggle>
+    <mat-datepicker #picker></mat-datepicker>
+    <mat-hint>Use the day the money arrived when you will backdate the repayment.</mat-hint>
+  </mat-form-field>
+
+  <table class="allocation-table" formArrayName="amounts">
+    <thead>
+      <tr>
+        <th>Invoice</th>
+        <th>Loan</th>
+        <th>Due</th>
+        <th class="amount">Still needed</th>
+        <th class="amount">Allocate</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let loan of loans; let i = index">
+        <td>{{ loan.invoiceNo || '-' }}</td>
+        <td>{{ loan.loanAccountNo }}</td>
+        <td>{{ (dueDate(loan) | date: 'dd MMM yyyy') || '-' }}</td>
+        <td class="amount">{{ needed(loan) | currency: data.currencyCode }}</td>
+        <td class="amount">
+          <mat-form-field>
+            <input
+              matInput
+              type="number"
+              min="0"
+              step="0.01"
+              [formControlName]="i"
+              [attr.aria-label]="'Amount for loan ' + loan.loanAccountNo"
+            />
+            <mat-error>Between 0 and {{ needed(loan) }}</mat-error>
+          </mat-form-field>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p class="totals" [class.over]="remaining < 0">
+    Allocating {{ allocated | currency: data.currencyCode }}.
+    <ng-container *ngIf="remaining >= 0; else overAllocated">
+      {{ remaining | currency: data.currencyCode }} stays unallocated.
+    </ng-container>
+    <ng-template #overAllocated>That is {{ -remaining | currency: data.currencyCode }} too much.</ng-template>
+  </p>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" [mat-dialog-close]="false" [disabled]="isSubmitting">Cancel</button>
+  <button mat-raised-button color="primary" type="button" (click)="submit()" [disabled]="!canSubmit">
+    {{ isSubmitting ? 'Allocating...' : 'Allocate' }}
+  </button>
+</mat-dialog-actions>

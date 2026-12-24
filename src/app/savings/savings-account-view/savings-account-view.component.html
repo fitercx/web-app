@@ -66,6 +66,20 @@
                     }}
                   </td>
                 </tr>
+                <ng-container *ngIf="sharedAccount">
+                  <tr>
+                    <td>Reserved for drawdowns</td>
+                    <td class="r-amount">
+                      {{ sharedAccount.reserved | currency: currency.code : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>Unallocated</td>
+                    <td class="r-amount">
+                      {{ sharedAccount.unallocated | currency: currency.code : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                  </tr>
+                </ng-container>
               </tbody>
             </table>
           </div>

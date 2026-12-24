@@ -5,6 +5,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 /** Custom Services */
 import { LoansService } from '../loans.service';
 import { SettingsService } from 'app/settings/settings.service';
+import { of } from 'rxjs';
+import { switchMap } from 'rxjs/operators';
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
 import { ClientsService } from 'app/clients/clients.service';
 import { isReceivableFamily } from 'app/core/utils/loc-product-type';
 
@@ -67,7 +70,8 @@ export class CreateLoansAccountComponent {
     private router: Router,
     private loansService: LoansService,
     private settingsService: SettingsService,
-    private clientService: ClientsService
+    private clientService: ClientsService,
+    private sharedCollectionService: SharedCollectionService
   ) {
     this.route.data.subscribe((data: { loansAccountTemplate: any; currencies: any }) => {
       this.loansAccountTemplate = data.loansAccountTemplate;
@@ -324,15 +328,36 @@ export class CreateLoansAccountComponent {
       }
     }
 
-    this.loansService.createLoansAccount(payload).subscribe((response: any) => {
-      this.router.navigate(
-        [
-          '../',
-          response.resourceId,
-          'general'
-        ],
-        { relativeTo: this.route }
+    this.withSharedAccount(payload)
+      .pipe(switchMap((loan) => this.loansService.createLoansAccount(loan)))
+      .subscribe((response: any) => {
+        this.router.navigate(
+          [
+            '../',
+            response.resourceId,
+            'general'
+          ],
+          { relativeTo: this.route }
+        );
+      });
+  }
+
+  /** A drawdown on a facility with shared accounts always links to the shared account of its buyer or facility. */
+  private withSharedAccount(payload: any) {
+    const locId = payload.lineOfCreditId;
+    if (!locId || !payload.clientId) {
+      return of(payload);
+    }
+    return this.sharedCollectionService
+      .getSummary(payload.clientId, locId)
+      .pipe(
+        switchMap((summary) =>
+          summary.sharedCollectionEnabled
+            ? this.sharedCollectionService
+                .open(payload.clientId, locId, payload.buyerDetails?.[0])
+                .pipe(switchMap((account) => of({ ...payload, linkAccountId: account.resourceId })))
+            : of(payload)
+        )
       );
-    });
   }
 }
