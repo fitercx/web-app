@@ -71,7 +71,7 @@ export class SharedCollectionCardComponent implements OnChanges {
   allocate(account: CollectionAccount): void {
     this.dialog
       .open(AllocateCollectionDialogComponent, {
-        width: '820px',
+        width: '960px',
         data: { account, currencyCode: this.currencyCode, clientId: this.clientId, locId: this.locId }
       })
       .afterClosed()

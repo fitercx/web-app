@@ -22,6 +22,7 @@
         <th>Loan ID</th>
         <th>Due Date</th>
         <th class="amount">Total Outstanding</th>
+        <th class="amount">Already Reserved</th>
         <th class="amount">Allocate</th>
       </tr>
     </thead>
@@ -30,7 +31,8 @@
         <td>{{ loan.invoiceNo || '-' }}</td>
         <td>{{ loan.loanAccountNo }}</td>
         <td>{{ (dueDate(loan) | date: 'dd MMM yyyy') || '-' }}</td>
-        <td class="amount">{{ needed(loan) | currency: data.currencyCode }}</td>
+        <td class="amount">{{ loan.totalOutstanding | currency: data.currencyCode }}</td>
+        <td class="amount">{{ loan.reserved | currency: data.currencyCode }}</td>
         <td class="amount">
           <mat-form-field>
             <input
