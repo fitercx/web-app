@@ -30,6 +30,8 @@ import {
   SettlementSummaryFootnote,
   SettlementSummaryLine
 } from 'app/shared/settlement-summary-card/settlement-summary-card.component';
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
+import { LoanReserveHistory, reserveAsOf } from 'app/shared/shared-collection/shared-collection.util';
 import { SavingsService } from 'app/savings/savings.service';
 import { isShortDisbursedReceivable } from 'app/core/utils/loc-product-type';
 
@@ -69,6 +71,9 @@ export class ForeclosureComponent implements OnInit {
   linkedSavingsAccountAvailableBalance?: number;
   /** Running balance of the linked savings account as of the selected transaction date. */
   availableBalanceAsOfDate = 0;
+  /** Set when the account is shared with other drawdowns. Only the money held for this loan can be used. */
+  loanReserve: LoanReserveHistory | null = null;
+  accountBalanceAsOfDate = 0;
   private savingsTransactions: any[] = [];
   private savingsAccountLoadStarted = false;
   private savingsTransactionsLoaded = false;
@@ -124,7 +129,8 @@ export class ForeclosureComponent implements OnInit {
     private router: Router,
     private dateUtils: Dates,
     private settingsService: SettingsService,
-    private savingsService: SavingsService
+    private savingsService: SavingsService,
+    private sharedCollectionService: SharedCollectionService
   ) {
     this.loanId = this.route.snapshot.params['loanId'];
   }
@@ -530,17 +536,22 @@ export class ForeclosureComponent implements OnInit {
     if (!this.linkedSavingsAccountId) {
       return;
     }
-    this.savingsService
-      .getSavingsAccountData(String(this.linkedSavingsAccountId))
-      .pipe(catchError(() => of(null)))
-      .subscribe((savingsAccount: any) => {
-        if (!savingsAccount) {
-          this.savingsAccountLoadStarted = false;
-          return;
-        }
-        this.captureSavingsTransactions(savingsAccount);
-        this.refreshSavingsBalanceAsOfDate(this.foreclosureForm?.get('transactionDate')?.value);
-      });
+    forkJoin({
+      savingsAccount: this.savingsService
+        .getSavingsAccountData(String(this.linkedSavingsAccountId))
+        .pipe(catchError(() => of(null))),
+      reserve: this.sharedCollectionService
+        .getLoanReserve(this.linkedSavingsAccountId, this.loanId)
+        .pipe(catchError(() => of(null)))
+    }).subscribe(({ savingsAccount, reserve }: any) => {
+      this.loanReserve = reserve?.shared ? reserve : null;
+      if (!savingsAccount) {
+        this.savingsAccountLoadStarted = false;
+        return;
+      }
+      this.captureSavingsTransactions(savingsAccount);
+      this.refreshSavingsBalanceAsOfDate(this.foreclosureForm?.get('transactionDate')?.value);
+    });
   }
 
   private captureSavingsTransactions(savingsAccount: any): void {
@@ -576,6 +587,10 @@ export class ForeclosureComponent implements OnInit {
       (value) => this.toComparableDate(value),
       fallback
     );
+    if (this.loanReserve && asOf) {
+      this.accountBalanceAsOfDate = this.availableBalanceAsOfDate;
+      this.availableBalanceAsOfDate = Math.min(this.availableBalanceAsOfDate, reserveAsOf(this.loanReserve, asOf));
+    }
   }
 
   /**

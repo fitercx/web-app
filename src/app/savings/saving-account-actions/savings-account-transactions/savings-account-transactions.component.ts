@@ -8,6 +8,8 @@ import { SavingsService } from '../../savings.service';
 import { SettingsService } from 'app/settings/settings.service';
 import { Dates } from 'app/core/utils/dates';
 import { Currency } from 'app/shared/models/general.model';
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
+import { CollectionAccount } from 'app/shared/shared-collection/shared-collection.util';
 
 /**
  * Create savings account transactions component.
@@ -41,6 +43,8 @@ export class SavingsAccountTransactionsComponent implements OnInit {
   /** saving account's Id */
   savingAccountId: string;
   currency: Currency | null = null;
+  /** Set when several drawdowns use this account, so the user can say which one the money is for. */
+  sharedAccount: CollectionAccount | null = null;
 
   /**
    * Retrieves the Saving Account transaction template data from `resolve`.
@@ -57,7 +61,8 @@ export class SavingsAccountTransactionsComponent implements OnInit {
     private router: Router,
     private dateUtils: Dates,
     private savingsService: SavingsService,
-    private settingsService: SettingsService
+    private settingsService: SettingsService,
+    private sharedCollectionService: SharedCollectionService
   ) {
     this.route.data.subscribe((data: { savingsAccountActionData: any }) => {
       this.paymentTypeOptions = data.savingsAccountActionData.paymentTypeOptions;
@@ -76,6 +81,15 @@ export class SavingsAccountTransactionsComponent implements OnInit {
   ngOnInit() {
     this.maxDate = this.settingsService.businessDate;
     this.createSavingAccountTransactionForm();
+    this.sharedCollectionService.getBySavingsAccount(this.savingAccountId).subscribe({
+      next: (result) => {
+        if (result.shared) {
+          this.sharedAccount = result.account;
+          this.savingAccountTransactionForm.addControl('associatedLoanId', new UntypedFormControl(''));
+        }
+      },
+      error: () => (this.sharedAccount = null)
+    });
   }
 
   /**
@@ -133,6 +147,9 @@ export class SavingsAccountTransactionsComponent implements OnInit {
       locale
     };
     data['transactionAmount'] = data['transactionAmount'] * 1;
+    if (!data['associatedLoanId']) {
+      delete data['associatedLoanId'];
+    }
     this.savingsService
       .executeSavingsAccountTransactionsCommand(this.savingAccountId, this.transactionCommand, data)
       .subscribe((res) => {

@@ -103,7 +103,10 @@
 
     <h3 class="mat-h3" fxFlexFill>{{ 'labels.heading.Savings Linkage' | translate }}</h3>
 
-    <mat-form-field fxFlex="48%">
+    <p fxFlex="48%" *ngIf="usesSharedCollection">
+      This facility uses shared collection accounts. The drawdown is linked to the right account when you submit.
+    </p>
+    <mat-form-field fxFlex="48%" *ngIf="!usesSharedCollection">
       <mat-label>{{ 'labels.inputs.Link savings' | translate }}</mat-label>
       <mat-select formControlName="linkAccountId">
         <mat-option *ngFor="let savingaccount of accountLinkingOptions" [value]="savingaccount.id">

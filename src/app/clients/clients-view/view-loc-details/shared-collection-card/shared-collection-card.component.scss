@@ -1,0 +1,46 @@
+.collection-card {
+  margin-top: 16px;
+}
+
+.collection-header,
+.collection-row,
+.held-loan {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.collection-header {
+  justify-content: space-between;
+}
+
+.collection-account {
+  padding: 12px 0;
+  border-top: 1px solid #e0e0e0;
+}
+
+.collection-row > :first-child,
+.held-loan > :first-child {
+  flex: 1;
+}
+
+.held-loan {
+  padding-left: 16px;
+  font-size: 13px;
+}
+
+.amount {
+  min-width: 120px;
+  text-align: right;
+}
+
+.hint {
+  display: block;
+  color: #666;
+  font-size: 12px;
+}
+
+.attention {
+  color: #b26a00;
+  font-weight: 500;
+}

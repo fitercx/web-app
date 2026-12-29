@@ -39,6 +39,8 @@ import {
 import { SettingsService } from 'app/settings/settings.service';
 import { AlertService } from 'app/core/alert/alert.service';
 import { SavingsService } from 'app/savings/savings.service';
+import { SharedCollectionService } from 'app/shared/shared-collection/shared-collection.service';
+import { LoanReserveHistory, reserveAsOf } from 'app/shared/shared-collection/shared-collection.util';
 import {
   SettlementSummaryFootnote,
   SettlementSummaryLine
@@ -73,6 +75,9 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
   linkedSavingsAccountAvailableBalance = 0;
   /** Running balance of the linked savings account as of the selected transaction date. */
   availableBalanceAsOfDate = 0;
+  /** Set when the account is shared with other drawdowns. Only the money held for this loan can be used. */
+  loanReserve: LoanReserveHistory | null = null;
+  accountBalanceAsOfDate = 0;
   private savingsTransactions: any[] = [];
   /**
    * Component amounts due as of the selected transaction date (from /template/penalties + schedule).
@@ -146,6 +151,7 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
     private loanService: LoansService,
     private accountTransfersService: AccountTransfersService,
     private savingsService: SavingsService,
+    private sharedCollectionService: SharedCollectionService,
     private dateUtils: Dates,
     private settingsService: SettingsService,
     private alertService: AlertService,
@@ -286,8 +292,12 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
         .pipe(catchError(() => of(null))),
       savingsAccount: this.savingsService
         .getSavingsAccountData(String(this.linkedSavingsAccountId))
+        .pipe(catchError(() => of(null))),
+      reserve: this.sharedCollectionService
+        .getLoanReserve(this.linkedSavingsAccountId, this.data.loan.id)
         .pipe(catchError(() => of(null)))
     }).subscribe((result) => {
+      this.loanReserve = result.reserve?.shared ? result.reserve : null;
       if (result.transferTemplate) {
         this.transferTemplate = result.transferTemplate;
       }
@@ -405,6 +415,11 @@ export class TransferFromSavingsDialogComponent implements OnInit, OnDestroy {
       (value) => this.toComparableDate(value),
       this.linkedSavingsAccountAvailableBalance
     );
+    const asOf = this.toComparableDate(transactionDateValue);
+    if (this.loanReserve && asOf) {
+      this.accountBalanceAsOfDate = this.availableBalanceAsOfDate;
+      this.availableBalanceAsOfDate = Math.min(this.availableBalanceAsOfDate, reserveAsOf(this.loanReserve, asOf));
+    }
   }
 
   /** Captures full-loan outstanding from the loan API — never from the client accounts list row. */

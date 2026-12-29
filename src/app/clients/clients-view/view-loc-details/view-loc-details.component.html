@@ -824,6 +824,14 @@
       </div>
     </div>
 
+    <mifosx-shared-collection-card
+      [clientId]="clientId"
+      [locId]="locId"
+      [currencyCode]="locDetails?.currency || ''"
+      [supported]="supportsSharedCollection"
+      (changed)="refreshLocData()"
+    ></mifosx-shared-collection-card>
+
     <!-- Tabs Section -->
     <nav mat-tab-nav-bar class="navigation-tabs">
       <a

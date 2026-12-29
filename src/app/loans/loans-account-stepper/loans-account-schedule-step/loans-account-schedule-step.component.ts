@@ -17,6 +17,8 @@ export class LoansAccountScheduleStepComponent {
   @Input() loansAccountProductTemplate: any;
   /** Loans Account Data */
   @Input() loansAccount: any;
+  /** The savings account is chosen when the drawdown is saved, so there is none to send yet. */
+  @Input() usesSharedCollection = false;
 
   repaymentScheduleDetails: any = { periods: [] };
 
@@ -46,6 +48,11 @@ export class LoansAccountScheduleStepComponent {
       dateFormat
     );
     delete payload['enableInstallmentLevelDelinquency'];
+    if (this.usesSharedCollection) {
+      // A standing instruction needs a linked account, and does not affect the schedule.
+      delete payload.linkAccountId;
+      payload.createStandingInstructionAtDisbursement = false;
+    }
 
     if (this.loanId) {
       payload.accountNo = this.loansAccountTemplate.accountNo;

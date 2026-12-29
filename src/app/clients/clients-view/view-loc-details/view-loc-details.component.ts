@@ -158,6 +158,13 @@ export class ViewLocDetailsComponent implements OnInit {
     this.currentUserId = this.authenticationService.getCredentials()?.userId ?? null;
   }
 
+  get supportsSharedCollection(): boolean {
+    return [
+      LocProductType.RECEIVABLE,
+      LocProductType.PAYABLE
+    ].includes(this.locDetails?.productType);
+  }
+
   ngOnInit() {
     // Prefer fetching real LOC details from resolver; fallback to API call if resolver data not available
     try {

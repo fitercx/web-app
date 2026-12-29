@@ -7,7 +7,12 @@
       <dd>{{ linkedSavingsAccountAccountNo }} · {{ linkedSavingsAccountProductName }}</dd>
     </div>
     <div class="linked-savings__row">
-      <dt>Available as of {{ selectedTransactionDateLabel }}</dt>
+      <dt>
+        {{ loanReserve ? 'Reserved for this loan' : 'Available' }} as of {{ selectedTransactionDateLabel }}
+        <span *ngIf="loanReserve"
+          >(shared account: {{ currencySymbol }} {{ accountBalanceAsOfDate | formatNumber }})</span
+        >
+      </dt>
       <dd>{{ currencySymbol }} {{ availableBalanceAsOfDate | formatNumber }}</dd>
     </div>
   </dl>

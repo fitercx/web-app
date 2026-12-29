@@ -70,6 +70,8 @@ import { BulkDisburseLoadingDialogComponent } from './clients-view/view-loc-deta
 import { EditBlockedAmountDialogComponent } from './clients-view/view-loc-details/edit-blocked-amount-dialog/edit-blocked-amount-dialog.component';
 import { ChangeExpiryDateDialogComponent } from './clients-view/view-loc-details/change-expiry-date-dialog/change-expiry-date-dialog.component';
 import { FacilityStatusDialogComponent } from './clients-view/view-loc-details/facility-status-dialog/facility-status-dialog.component';
+import { SharedCollectionCardComponent } from './clients-view/view-loc-details/shared-collection-card/shared-collection-card.component';
+import { AllocateCollectionDialogComponent } from './clients-view/view-loc-details/allocate-collection-dialog/allocate-collection-dialog.component';
 import { TransferFromSavingsDialogModule } from 'app/shared/transfer-from-savings-dialog/transfer-from-savings-dialog.module';
 
 /**
@@ -146,6 +148,8 @@ import { TransferFromSavingsDialogModule } from 'app/shared/transfer-from-saving
     BulkDisburseResultsDialogComponent,
     BulkDisburseLoadingDialogComponent,
     EditBlockedAmountDialogComponent,
+    SharedCollectionCardComponent,
+    AllocateCollectionDialogComponent,
     ChangeExpiryDateDialogComponent,
     FacilityStatusDialogComponent
   ],
