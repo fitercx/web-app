@@ -328,9 +328,17 @@ function buildContext(kfs: any, options: KeyFactStatementPdfOptions): Record<str
   const schedule = kfs?.repaymentSchedule ?? [];
   const currencyCode = loan.currencyCode ?? loan.currency?.code ?? fallbackLoan.currency?.code ?? '';
   const totalInterest = sum(schedule, 'interestDue');
-  const totalLateFee = sum(schedule, 'lateFee') || sum(schedule, 'penaltyChargesDue');
+  const totalLateFee = sum(schedule, 'lateFee');
   const totalPrincipal = sum(schedule, 'principalDue') || toNumber(loan.approvedPrincipal ?? fallbackLoan.loanAmount);
-  const totalRepayable = sum(schedule, 'totalDue') || totalPrincipal + totalInterest;
+  const totalFees = sum(schedule, 'feeChargesDue');
+  const totalTax = sum(schedule, 'taxChargesDue');
+  const productType = loan.productType ?? kfs?.template?.productType ?? fallbackLoan.productType;
+  // Factor Rate / receivable cost is the instalment fee plus tax, matching LMS EMI.
+  // Late Fee stays out of Total Repayable for every product.
+  const totalRepayable =
+    productType === 'FACTOR_RATE'
+      ? totalPrincipal + totalInterest + totalFees + totalTax
+      : totalPrincipal + totalInterest;
   const repaymentFrequency = frequencyLabel(loan);
   const loanActive = isLoanActive(loan, fallbackLoan);
 

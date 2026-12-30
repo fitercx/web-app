@@ -1160,6 +1160,8 @@
       "LOC Payable": "LOC Payable",
       "LOC Receivable": "LOC Receivable",
       "LOC Factoring": "LOC Factoring",
+      "Invoice Financing": "Invoice Financing",
+      "LOC Invoice Financing": "LOC Invoice Financing",
       "accounting": {
         "ASSET": "유산",
         "LIABILITY": "책임",
